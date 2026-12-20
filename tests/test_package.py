@@ -24,5 +24,15 @@ class PackageTest(unittest.TestCase):
         self.assertIn('object.Transparency=transparency', server)
         self.assertIn('record.root.Anchored=false', server)
 
+    def test_combat_and_repair_wiring(self):
+        server = (ROOT / 'src/Server.server.luau').read_text(encoding='utf-8')
+        monster = (ROOT / 'src/Monster.luau').read_text(encoding='utf-8')
+        self.assertIn('attacker~=killer', server)
+        self.assertIn('workspace:Raycast(root.Position,delta,params)', server)
+        self.assertIn("player:SetAttribute('Status','Downed')", server)
+        self.assertIn('guardedPrompt(pr,function(helper)', server)
+        self.assertIn('Config.RepairSegments', server)
+        self.assertIn("emit('attack',nearest)", monster)
+
 if __name__ == '__main__':
     unittest.main()

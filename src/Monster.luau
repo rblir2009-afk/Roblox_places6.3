@@ -45,7 +45,7 @@ function Monster.start(map, config, isActive, emit)
    elseif noisePos and now-noiseTime<9 then destination=noisePos; hum.WalkSpeed=config.MonsterSpeed
    else destination=map.patrol[patrolIndex]; hum.WalkSpeed=config.MonsterSpeed; if (root.Position-destination).Magnitude<8 then patrolIndex=patrolIndex%#map.patrol+1 end end
    if nearest and dist<5 and now>nextAttack then
-    nextAttack=now+2; local victim=nearest.Character and nearest.Character:FindFirstChildOfClass('Humanoid'); if victim then victim:TakeDamage(40); emit('attack',nearest) end
+    nextAttack=now+2; emit('attack',nearest)
    end
    if now>=nextPath and destination then
     nextPath=now+2.5; local path=PathfindingService:CreatePath({AgentRadius=2,AgentHeight=6,AgentCanJump=true})

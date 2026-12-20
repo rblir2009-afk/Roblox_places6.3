@@ -4,6 +4,8 @@ source.Config = [=[local Config = {
  Title = "ПАЛАТА ТИШИНЫ", MinimumPlayers = 1, Intermission = 20, RoundDuration = 480,
  WalkSpeed = 12, SprintSpeed = 20, CrouchSpeed = 7, StaminaMax = 100,
  FuseCount = 3, MonsterSpeed = 13, ChaseSpeed = 19,
+ PlayerMonsterMinimum = 3, MonsterPlayerSpeed = 17, AttackDamage = 50, AttackRange = 8, AttackCooldown = 1.8,
+ BleedoutSeconds = 60, ReviveHealth = 45, RepairSegments = 3,
 }
 return Config
 ]=]
@@ -110,7 +112,7 @@ function Monster.start(map, config, isActive, emit)
    elseif noisePos and now-noiseTime<9 then destination=noisePos; hum.WalkSpeed=config.MonsterSpeed
    else destination=map.patrol[patrolIndex]; hum.WalkSpeed=config.MonsterSpeed; if (root.Position-destination).Magnitude<8 then patrolIndex=patrolIndex%#map.patrol+1 end end
    if nearest and dist<5 and now>nextAttack then
-    nextAttack=now+2; local victim=nearest.Character and nearest.Character:FindFirstChildOfClass('Humanoid'); if victim then victim:TakeDamage(40); emit('attack',nearest) end
+    nextAttack=now+2; emit('attack',nearest)
    end
    if now>=nextPath and destination then
     nextPath=now+2.5; local path=PathfindingService:CreatePath({AgentRadius=2,AgentHeight=6,AgentCanJump=true})
@@ -139,6 +141,11 @@ local map=Map.build()
 Lighting.ClockTime=0; Lighting.Brightness=1; Lighting.Ambient=Color3.fromRGB(33,39,38); Lighting.OutdoorAmbient=Color3.fromRGB(25,29,28); Lighting.FogColor=Color3.fromRGB(33,39,38); Lighting.FogStart=20; Lighting.FogEnd=145
 local phase='Lobby'; local roundId=0; local hear=function() end; local lastRequest={}; local completed=0; local escapeOpen=false
 local hiding={}
+local killer=nil; local lastAttack={}; local bleedout={}; local damagePlayer
+local function monsterRoot()
+ if killer and killer.Parent and killer:GetAttribute('Status')=='Monster' then return killer.Character and killer.Character:FindFirstChild('HumanoidRootPart') end
+ local model=map.root:FindFirstChild('TheListener'); return model and model:FindFirstChild('HumanoidRootPart')
+end
 local function release(player, moveBack)
  local record=hiding[player]; if not record then player:SetAttribute('Hidden',false); return end
  hiding[player]=nil; player:SetAttribute('Hidden',false)
@@ -152,21 +159,70 @@ local function teleport(player, pos)
  local c=player.Character; if c then c:PivotTo(CFrame.new(pos)) end
 end
 local function setupPlayer(player)
- player:SetAttribute('Status','Lobby'); player:SetAttribute('Stamina',100); player:SetAttribute('Fear',0); player:SetAttribute('Hidden',false); player:SetAttribute('Medkit',1); player:SetAttribute('Noise',2)
+ player:SetAttribute('Status','Lobby'); player:SetAttribute('Role','Waiting'); player:SetAttribute('Stamina',100); player:SetAttribute('Fear',0); player:SetAttribute('Hidden',false); player:SetAttribute('Medkit',1); player:SetAttribute('Noise',2)
  player.CharacterAdded:Connect(function(char)
   local h=char:WaitForChild('Humanoid',10); if not h then return end
   h.WalkSpeed=Config.WalkSpeed
-  h.Died:Connect(function() release(player,false); if player:GetAttribute('Status')=='Alive' then player:SetAttribute('Status','Dead') end end)
-  task.wait(.2); if player:GetAttribute('Status')~='Alive' then teleport(player,map.lobby) end
+  h.Died:Connect(function() release(player,false); bleedout[player]=nil; local status=player:GetAttribute('Status'); if status=='Alive' or status=='Downed' or status=='Monster' then player:SetAttribute('Status','Dead') end end)
+  task.wait(.2); local status=player:GetAttribute('Status'); if status~='Alive' and status~='Downed' and status~='Monster' then teleport(player,map.lobby) end
  end)
  if player.Character then teleport(player,map.lobby) end
 end
 Players.PlayerAdded:Connect(setupPlayer); for _,p in ipairs(Players:GetPlayers()) do setupPlayer(p) end
-Players.PlayerRemoving:Connect(function(p) release(p,false); lastRequest[p]=nil end)
+Players.PlayerRemoving:Connect(function(p) release(p,false); lastRequest[p]=nil; lastAttack[p]=nil; bleedout[p]=nil end)
+-- ProximityPrompt events are client-influenced; validate duration as well as distance.
+local function guardedPrompt(prompt, callback)
+ local holds={}
+ prompt.PromptButtonHoldBegan:Connect(function(player) holds[player]=os.clock() end)
+ prompt.PromptButtonHoldEnded:Connect(function(player)
+  local start=holds[player]
+  if start and os.clock()-start < prompt.HoldDuration-.25 then holds[player]=nil end
+ end)
+ prompt.Triggered:Connect(function(player)
+  local start=holds[player]; holds[player]=nil
+  if prompt.HoldDuration>0 and (not start or os.clock()-start < prompt.HoldDuration-.25) then return end
+  callback(player)
+ end)
+end
+local function validAttack(attacker)
+ if phase~='Round' or attacker~=killer or attacker:GetAttribute('Status')~='Monster' then return end
+ local now=os.clock(); if now-(lastAttack[attacker] or 0)<Config.AttackCooldown then return end
+ lastAttack[attacker]=now
+ local character=attacker.Character; local root=character and character:FindFirstChild('HumanoidRootPart'); local hum=character and character:FindFirstChildOfClass('Humanoid')
+ if not root or not hum or hum.Health<=0 then return end
+ local best,bestDistance=nil,Config.AttackRange
+ for _,target in ipairs(Players:GetPlayers()) do
+  local c=target.Character; local tr=c and c:FindFirstChild('HumanoidRootPart')
+  if target:GetAttribute('Status')=='Alive' and not target:GetAttribute('Hidden') and tr then
+   local delta=tr.Position-root.Position; local distance=delta.Magnitude
+   if distance>0 and distance<bestDistance and root.CFrame.LookVector:Dot(delta.Unit)>.15 then
+    local params=RaycastParams.new(); params.FilterType=Enum.RaycastFilterType.Exclude; params.FilterDescendantsInstances={character}
+    local hit=workspace:Raycast(root.Position,delta,params)
+    if hit and hit.Instance:IsDescendantOf(c) then best=target; bestDistance=distance end
+   end
+  end
+ end
+ if best then damagePlayer(best,Config.AttackDamage) end
+end
+-- A downed survivor can crawl until the bleed-out timer expires; another survivor can revive them.
+damagePlayer=function(player,amount)
+ if phase~='Round' or player:GetAttribute('Status')~='Alive' or player:GetAttribute('Hidden') then return end
+ local c=player.Character; local h=c and c:FindFirstChildOfClass('Humanoid'); local root=c and c:FindFirstChild('HumanoidRootPart')
+ if not h or not root or h.Health<=0 then return end
+ if h.Health>amount then h.Health-=amount; return end
+ h.Health=1; player:SetAttribute('Status','Downed'); player:SetAttribute('MoveMode','walk'); bleedout[player]=os.clock()+Config.BleedoutSeconds; player:SetAttribute('Bleedout',Config.BleedoutSeconds)
+ local pr=Instance.new('ProximityPrompt'); pr.Name='RevivePrompt'; pr.ActionText='Поднять союзника'; pr.ObjectText=player.DisplayName; pr.HoldDuration=4; pr.MaxActivationDistance=8; pr.RequiresLineOfSight=true; pr.Parent=root
+ guardedPrompt(pr,function(helper)
+  local hc=helper.Character; local hr=hc and hc:FindFirstChild('HumanoidRootPart'); local hh=hc and hc:FindFirstChildOfClass('Humanoid')
+  if phase~='Round' or helper==player or helper:GetAttribute('Status')~='Alive' or helper:GetAttribute('Hidden') or not hr or not hh or hh.Health<=0 or not root.Parent or (hr.Position-root.Position).Magnitude>10 or player:GetAttribute('Status')~='Downed' then return end
+  bleedout[player]=nil; player:SetAttribute('Bleedout',nil); player:SetAttribute('Status','Alive'); h.Health=math.min(Config.ReviveHealth,h.MaxHealth); pr:Destroy()
+ end)
+end
 remote.OnServerEvent:Connect(function(player, action, value)
  if type(action)~='string' or #action>20 then return end
  local now=os.clock(); local last=lastRequest[player] or 0; if now-last<.02 then return end; lastRequest[player]=now
  if action=='Play' then player:SetAttribute('Ready',true); return end
+ if action=='Attack' then validAttack(player); return end
  if phase~='Round' or player:GetAttribute('Status')~='Alive' then return end
  local c=player.Character; local h=c and c:FindFirstChildOfClass('Humanoid'); local r=c and c:FindFirstChild('HumanoidRootPart'); if not h or not r or h.Health<=0 then return end
  if action=='Move' and (value=='walk' or value=='sprint' or value=='crouch') then player:SetAttribute('MoveMode',value)
@@ -181,7 +237,7 @@ end)
 local function interactPart(name,pos,color,action,hold,callback)
  local p=map.make(map.objects,name,Vector3.new(4,4,4),pos,color,Enum.Material.Metal)
  local pr=map.prompt(p,action,name,hold)
- pr.Triggered:Connect(function(player)
+ guardedPrompt(pr,function(player)
   local root=player.Character and player.Character:FindFirstChild('HumanoidRootPart')
   if phase~='Round' or player:GetAttribute('Status')~='Alive' or not root or (root.Position-p.Position).Magnitude>12 then return end
   callback(player,p,pr)
@@ -193,8 +249,11 @@ local function roundObjects()
  local candidates={Vector3.new(-95,2,55),Vector3.new(-45,2,-65),Vector3.new(15,2,35),Vector3.new(75,2,-35),Vector3.new(95,2,65),Vector3.new(-90,2,-30),Vector3.new(35,2,-70)}
  for i=#candidates,2,-1 do local j=math.random(i); candidates[i],candidates[j]=candidates[j],candidates[i] end
  for i=1,Config.FuseCount do
-  interactPart('Реле '..i,candidates[i],Color3.fromRGB(135,102,50),'Восстановить питание',4,function(player,p,pr)
-   if p:GetAttribute('Done') then return end; p:SetAttribute('Done',true); completed+=1; p.Color=Color3.fromRGB(64,160,115); pr.Enabled=false; hear(p.Position,85)
+  interactPart('Реле '..i,candidates[i],Color3.fromRGB(135,102,50),'Чинить (0/'..Config.RepairSegments..')',3,function(player,p,pr)
+   if p:GetAttribute('Done') then return end
+   local progress=(p:GetAttribute('Progress') or 0)+1; p:SetAttribute('Progress',progress); hear(p.Position,85)
+   if progress<Config.RepairSegments then pr.ActionText='Чинить ('..progress..'/'..Config.RepairSegments..')'; return end
+   p:SetAttribute('Done',true); completed+=1; p.Color=Color3.fromRGB(64,160,115); pr.Enabled=false
    publish('Реле: '..completed..'/'..Config.FuseCount..'  •  '..(completed==Config.FuseCount and 'Откройте эвакуационный шлюз' or 'Восстановите питание'))
   end)
  end
@@ -202,6 +261,19 @@ local function roundObjects()
   if completed<Config.FuseCount then return end
   escapeOpen=true; p.Color=Color3.fromRGB(55,170,105); player:SetAttribute('Status','Escaped'); teleport(player,map.lobby)
  end)
+ -- Low barricades support a deliberate, noisy traversal between chase lanes.
+ for _,pos in ipairs({Vector3.new(-105,2,34),Vector3.new(-35,2,-34),Vector3.new(25,2,0),Vector3.new(85,2,34)}) do
+  local barrier=interactPart('Завал',pos,Color3.fromRGB(94,73,57),'Перелезть',.6,function(player,p)
+   if player:GetAttribute('Hidden') then return end
+   local c=player.Character; local root=c and c:FindFirstChild('HumanoidRootPart'); if not root then return end
+   local side=root.Position.Z<p.Position.Z and -1 or 1
+   local destination=Vector3.new(p.Position.X,3,p.Position.Z-side*6)
+   local params=OverlapParams.new(); params.FilterType=Enum.RaycastFilterType.Exclude; params.FilterDescendantsInstances={c,p}
+   for _,obstacle in ipairs(workspace:GetPartBoundsInBox(CFrame.new(destination),Vector3.new(3,5,3),params)) do if obstacle.CanCollide then return end end
+   c:PivotTo(CFrame.new(destination)*root.CFrame.Rotation); hear(p.Position,55)
+  end)
+  barrier.Size=Vector3.new(7,4,2); barrier.Material=Enum.Material.WoodPlanks
+ end
  for i,pos in ipairs({Vector3.new(-100,3,0),Vector3.new(-35,3,68),Vector3.new(35,3,-35),Vector3.new(95,3,10)}) do
   interactPart('Шкаф',pos,Color3.fromRGB(70,78,72),'Спрятаться',.7,function(player,p)
    if player:GetAttribute('Hidden') or p:GetAttribute('Occupied') then return end
@@ -230,7 +302,12 @@ end)
 task.spawn(function()
  while true do
   for _,p in ipairs(Players:GetPlayers()) do
-   if phase=='Round' and p:GetAttribute('Status')=='Alive' then
+   if phase=='Round' and p:GetAttribute('Status')=='Downed' then
+    local c=p.Character; local h=c and c:FindFirstChildOfClass('Humanoid')
+    if h then h.WalkSpeed=3; if bleedout[p] then local left=math.max(0,math.ceil(bleedout[p]-os.clock())); p:SetAttribute('Bleedout',left); if left<=0 then bleedout[p]=nil; h.Health=0 end end end
+   elseif phase=='Round' and p:GetAttribute('Status')=='Monster' then
+    local h=p.Character and p.Character:FindFirstChildOfClass('Humanoid'); if h then h.WalkSpeed=Config.MonsterPlayerSpeed end
+   elseif phase=='Round' and p:GetAttribute('Status')=='Alive' then
     local c=p.Character; local h=c and c:FindFirstChildOfClass('Humanoid'); local r=c and c:FindFirstChild('HumanoidRootPart')
     if h and r and h.Health>0 then
      local stamina=p:GetAttribute('Stamina') or 100; local mode=p:GetAttribute('MoveMode'); local moving=h.MoveDirection.Magnitude>.1
@@ -242,7 +319,7 @@ task.spawn(function()
      else stamina=math.min(100,stamina+1.7); h.WalkSpeed=mode=='crouch' and Config.CrouchSpeed or Config.WalkSpeed end
      p:SetAttribute('Exhausted',exhausted)
      p:SetAttribute('Stamina',math.floor(stamina*10)/10)
-     local monster=map.root:FindFirstChild('TheListener'); local mr=monster and monster:FindFirstChild('HumanoidRootPart'); local fear=p:GetAttribute('Fear') or 0
+     local mr=monsterRoot(); local fear=p:GetAttribute('Fear') or 0
      fear=math.clamp(fear+(mr and (mr.Position-r.Position).Magnitude<45 and 2 or -1),0,100); p:SetAttribute('Fear',fear)
     end
    end
@@ -256,30 +333,50 @@ task.spawn(function()
   local ready={}; for _,p in ipairs(Players:GetPlayers()) do if p:GetAttribute('Ready') then table.insert(ready,p) end end
   if #ready>=Config.MinimumPlayers then
    roundId+=1; local thisRound=roundId; phase='Round'; roundObjects()
+   killer=#ready>=Config.PlayerMonsterMinimum and ready[math.random(1,#ready)] or nil
+   local escaped=0
    for i,p in ipairs(ready) do
-    p:SetAttribute('Result',nil); p:SetAttribute('Status','Alive'); p:SetAttribute('Hidden',false); p:SetAttribute('Stamina',100); p:SetAttribute('Fear',0); p:SetAttribute('Noise',2); p:SetAttribute('Medkit',1); p:SetAttribute('MoveMode','walk'); p:SetAttribute('Exhausted',false)
+    local isKiller=p==killer
+    p:SetAttribute('Result',nil); p:SetAttribute('Role',isKiller and 'Monster' or 'Survivor'); p:SetAttribute('Status',isKiller and 'Monster' or 'Alive'); p:SetAttribute('Hidden',false); p:SetAttribute('Stamina',100); p:SetAttribute('Fear',0); p:SetAttribute('Noise',2); p:SetAttribute('Medkit',1); p:SetAttribute('MoveMode','walk'); p:SetAttribute('Exhausted',false)
     if not p.Character or not p.Character:FindFirstChildOfClass('Humanoid') or p.Character:FindFirstChildOfClass('Humanoid').Health<=0 then p:LoadCharacter() end
-    teleport(p,map.spawn+Vector3.new((i-1)*3,0,0))
+    teleport(p,isKiller and Vector3.new(95,4,70) or map.spawn+Vector3.new((i-1)*3,0,0))
+    if isKiller and p.Character then local mark=Instance.new('Highlight'); mark.Name='MonsterMark'; mark.FillColor=Color3.fromRGB(105,16,20); mark.OutlineColor=Color3.fromRGB(210,50,35); mark.DepthMode=Enum.HighlightDepthMode.Occluded; mark.Parent=p.Character end
    end
-   hear=Monster.start(map,Config,function() return phase=='Round' and thisRound==roundId end,function() end)
+   local function startAI()
+    hear=Monster.start(map,Config,function() return phase=='Round' and thisRound==roundId end,function(event,victim) if event=='attack' then damagePlayer(victim,Config.AttackDamage) end end)
+   end
+   if not killer then startAI() else
+    local nextNoise=0
+    hear=function(pos,strength)
+     local root=monsterRoot(); local now=os.clock()
+     if killer and killer.Parent and root and now>=nextNoise and (root.Position-pos).Magnitude<strength then
+      nextNoise=now+2.5; remote:FireClient(killer,'Noise',pos)
+     end
+    end
+   end
    for t=Config.RoundDuration,1,-1 do
-    local alive=0; for _,p in ipairs(Players:GetPlayers()) do if p:GetAttribute('Status')=='Alive' then alive+=1 end end
+    if killer and (not killer.Parent or killer:GetAttribute('Status')~='Monster') then killer=nil; startAI() end
+    local alive=0; escaped=0
+    for _,p in ipairs(ready) do if p.Parent then local status=p:GetAttribute('Status'); if status=='Alive' or status=='Downed' then alive+=1 elseif status=='Escaped' then escaped+=1 end end end
     publish('Реле '..completed..'/'..Config.FuseCount..'  •  '..(escapeOpen and 'Шлюз открыт' or 'Найдите реле')..'  •  '..string.format('%02d:%02d',math.floor(t/60),t%60)..'  •  Живы: '..alive)
     if alive==0 then break end; task.wait(1)
    end
+   escaped=0; for _,p in ipairs(ready) do if p.Parent and p:GetAttribute('Status')=='Escaped' then escaped+=1 end end
    phase='Results'; hear=function() end
    for _,p in ipairs(ready) do
-    release(p,false)
-    local won=p:GetAttribute('Status')=='Escaped'; p:SetAttribute('Result',won and 'ПОБЕГ' or 'ПОРАЖЕНИЕ'); p:SetAttribute('Status','Lobby'); p:SetAttribute('Hidden',false); p:SetAttribute('Ready',false)
-    local c=p.Character; local r=c and c:FindFirstChild('HumanoidRootPart'); if r then r.Anchored=false end
-    p:LoadCharacter()
+    release(p,false); bleedout[p]=nil
+    if p.Parent then
+     local won=p:GetAttribute('Role')=='Monster' and escaped==0 or p:GetAttribute('Status')=='Escaped'; p:SetAttribute('Result',won and 'ПОБЕДА' or 'ПОРАЖЕНИЕ'); p:SetAttribute('Status','Lobby'); p:SetAttribute('Role','Waiting'); p:SetAttribute('Hidden',false); p:SetAttribute('Ready',false)
+     local c=p.Character; local r=c and c:FindFirstChild('HumanoidRootPart'); if r then r.Anchored=false end
+     p:LoadCharacter()
+    end
    end
-   publish('РАУНД ЗАВЕРШЁН'); task.wait(8)
+   killer=nil; publish('РАУНД ЗАВЕРШЁН'); task.wait(8)
   else publish('Нажмите PLAY, чтобы присоединиться'); task.wait(3) end
  end
 end)
 ]=]
-source.Client = [=[local Players=game:GetService('Players'); local UIS=game:GetService('UserInputService'); local RS=game:GetService('ReplicatedStorage'); local RunService=game:GetService('RunService'); local SoundService=game:GetService('SoundService')
+source.Client = [=[local Debris=game:GetService('Debris'); local Players=game:GetService('Players'); local UIS=game:GetService('UserInputService'); local RS=game:GetService('ReplicatedStorage'); local RunService=game:GetService('RunService'); local SoundService=game:GetService('SoundService')
 local player=Players.LocalPlayer; local remote=RS:WaitForChild('Silence'):WaitForChild('Action'); local state=RS.Silence:WaitForChild('State')
 local gui=Instance.new('ScreenGui'); gui.Name='SilenceHUD'; gui.ResetOnSpawn=false; gui.Parent=player:WaitForChild('PlayerGui')
 local function label(name,size,pos,text,parent)
@@ -295,6 +392,10 @@ local stats=label('Stats',UDim2.fromOffset(300,100),UDim2.new(0,20,1,-120),'',gu
 local tips=label('Tips',UDim2.new(.65,0,0,50),UDim2.new(.175,0,1,-60),'SHIFT бег  •  C присесть  •  H аптечка  •  Q шум  •  E взаимодействие  •  X выйти из шкафа',gui); tips.TextSize=13
 local exitButton=Instance.new('TextButton'); exitButton.Size=UDim2.fromOffset(250,48); exitButton.Position=UDim2.new(.5,-125,.72,0); exitButton.BackgroundColor3=Color3.fromRGB(99,72,66); exitButton.TextColor3=Color3.new(1,1,1); exitButton.Font=Enum.Font.GothamBold; exitButton.TextSize=17; exitButton.Text='ВЫЙТИ ИЗ ШКАФА [X]'; exitButton.Visible=false; exitButton.Parent=gui
 exitButton.Activated:Connect(function() remote:FireServer('Unhide') end)
+local attackButton=Instance.new('TextButton'); attackButton.Size=UDim2.fromOffset(160,48); attackButton.Position=UDim2.new(1,-180,1,-100); attackButton.BackgroundColor3=Color3.fromRGB(120,35,35); attackButton.TextColor3=Color3.new(1,1,1); attackButton.Font=Enum.Font.GothamBold; attackButton.TextSize=18; attackButton.Text='АТАКА [F]'; attackButton.Visible=false; attackButton.Parent=gui
+attackButton.Activated:Connect(function() remote:FireServer('Attack') end)
+local roleLabel=label('Role',UDim2.fromOffset(300,35),UDim2.new(0,20,0,72),'',gui); roleLabel.TextXAlignment=Enum.TextXAlignment.Left; roleLabel.Font=Enum.Font.GothamBold
+
 local soundButton=Instance.new('TextButton'); soundButton.Size=UDim2.fromOffset(120,34); soundButton.Position=UDim2.new(1,-130,0,15); soundButton.BackgroundColor3=Color3.fromRGB(48,58,54); soundButton.TextColor3=Color3.new(1,1,1); soundButton.Font=Enum.Font.Gotham; soundButton.TextSize=14; soundButton.Text='ЗВУК: ВКЛ'; soundButton.Parent=gui
 local soundEnabled=true
 soundButton.Activated:Connect(function() soundEnabled=not soundEnabled; soundButton.Text=soundEnabled and 'ЗВУК: ВКЛ' or 'ЗВУК: ВЫКЛ' end)
@@ -305,8 +406,17 @@ end
 local ambience=sound('SilenceAmbience','rbxasset://sounds/action_falling.ogg',.4)
 local footsteps=sound('SilenceThreat','rbxasset://sounds/action_footsteps_plastic.mp3',.65)
 local result=label('Result',UDim2.fromScale(.6,.2),UDim2.fromScale(.2,.38),'',gui); result.Font=Enum.Font.GothamBold; result.TextSize=36; result.Visible=false
+-- Noise markers are local to the player controlling the monster.
+remote.OnClientEvent:Connect(function(kind, pos)
+ if kind~='Noise' or typeof(pos)~='Vector3' or player:GetAttribute('Role')~='Monster' then return end
+ local marker=Instance.new('Part'); marker.Name='NoiseMarker'; marker.Size=Vector3.new(1,1,1); marker.Transparency=1; marker.Anchored=true; marker.CanCollide=false; marker.CanQuery=false; marker.Position=pos+Vector3.new(0,5,0); marker.Parent=workspace
+ local b=Instance.new('BillboardGui'); b.Size=UDim2.fromOffset(90,38); b.AlwaysOnTop=true; b.Parent=marker
+ local text=Instance.new('TextLabel'); text.Size=UDim2.fromScale(1,1); text.BackgroundTransparency=1; text.Text='ШУМ'; text.TextColor3=Color3.fromRGB(255,130,75); text.TextStrokeTransparency=.3; text.Font=Enum.Font.GothamBold; text.TextSize=20; text.Parent=b
+ Debris:AddItem(marker,2.5)
+end)
 local function move(mode) remote:FireServer('Move',mode) end
 UIS.InputBegan:Connect(function(input,processed)
+ if not processed and player:GetAttribute('Role')=='Monster' and (input.KeyCode==Enum.KeyCode.F or input.UserInputType==Enum.UserInputType.MouseButton1) then remote:FireServer('Attack'); return end
  if input.KeyCode==Enum.KeyCode.X and player:GetAttribute('Hidden') then remote:FireServer('Unhide'); return end
  if processed then return end
  if input.KeyCode==Enum.KeyCode.LeftShift then move('sprint') elseif input.KeyCode==Enum.KeyCode.C then move('crouch') elseif input.KeyCode==Enum.KeyCode.H then remote:FireServer('Heal') elseif input.KeyCode==Enum.KeyCode.Q then remote:FireServer('Noise') elseif input.KeyCode==Enum.KeyCode.E and player:GetAttribute('Hidden') then remote:FireServer('Unhide') end
@@ -320,8 +430,13 @@ RunService.Heartbeat:Connect(function()
  if os.clock()<nextUpdate then return end; nextUpdate=os.clock()+.2
  top.Text=state.Value
  exitButton.Visible=player:GetAttribute('Hidden')==true
- local active=player:GetAttribute('Status')=='Alive'
+ local role=player:GetAttribute('Role'); local status=player:GetAttribute('Status')
+ attackButton.Visible=role=='Monster' and status=='Monster'
+ roleLabel.Text=role=='Monster' and 'РОЛЬ: СЛУШАТЕЛЬ' or (status=='Downed' and ('ВЫ РАНЕНЫ — ПОМОЩЬ: '..(player:GetAttribute('Bleedout') or 0)..' С') or (role=='Survivor' and 'РОЛЬ: ВЫЖИВШИЙ' or ''))
+ tips.Text=role=='Monster' and 'F / ЛКМ — атаковать  •  Найдите выживших' or 'SHIFT бег  •  C присесть  •  H аптечка  •  Q шум  •  E взаимодействие  •  X выйти из шкафа'
+ local active=status=='Alive' or status=='Downed'
  local monster=workspace:FindFirstChild('SilenceMap'); monster=monster and monster:FindFirstChild('TheListener'); local mr=monster and monster:FindFirstChild('HumanoidRootPart'); local pr=player.Character and player.Character:FindFirstChild('HumanoidRootPart')
+ if not mr then for _,other in ipairs(Players:GetPlayers()) do if other:GetAttribute('Status')=='Monster' and other.Character then mr=other.Character:FindFirstChild('HumanoidRootPart'); break end end end
  local proximity=mr and pr and math.clamp(1-(mr.Position-pr.Position).Magnitude/85,0,1) or 0
  ambience.Volume=(soundEnabled and active) and (.05+proximity*.12) or 0
  footsteps.Volume=(soundEnabled and active) and proximity*.3 or 0
