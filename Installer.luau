@@ -9,50 +9,57 @@ return Config
 ]=]
 source.Map = [=[local Map = {}
 local function part(parent, name, size, pos, color, material)
- local p = Instance.new('Part'); p.Name = name; p.Size = size; p.Position = pos; p.Anchored = true
- p.Color = color or Color3.fromRGB(52,55,54); p.Material = material or Enum.Material.Concrete; p.Parent = parent
+ local p=Instance.new('Part'); p.Name=name; p.Size=size; p.Position=pos; p.Anchored=true
+ p.Color=color or Color3.fromRGB(52,55,54); p.Material=material or Enum.Material.Concrete
+ p.TopSurface=Enum.SurfaceType.Smooth; p.BottomSurface=Enum.SurfaceType.Smooth; p.Parent=parent
  return p
 end
 local function prompt(parent, action, object, hold)
- local p = Instance.new('ProximityPrompt'); p.ActionText = action; p.ObjectText = object; p.HoldDuration = hold or 0.7
- p.MaxActivationDistance = 9; p.RequiresLineOfSight = false; p.Parent = parent; return p
+ local p=Instance.new('ProximityPrompt'); p.ActionText=action; p.ObjectText=object; p.HoldDuration=hold or .7
+ p.MaxActivationDistance=9; p.RequiresLineOfSight=false; p.Parent=parent; return p
+end
+local function sign(parent, pos, text)
+ local board=part(parent,'Sign',Vector3.new(12,3,.2),pos,Color3.fromRGB(39,47,46),Enum.Material.Metal)
+ board.CanCollide=false; board.CastShadow=false
+ local gui=Instance.new('SurfaceGui'); gui.Face=Enum.NormalId.Front; gui.SizingMode=Enum.SurfaceGuiSizingMode.PixelsPerStud; gui.PixelsPerStud=24; gui.Parent=board
+ local l=Instance.new('TextLabel'); l.Size=UDim2.fromScale(1,1); l.BackgroundTransparency=1; l.Text=text; l.Font=Enum.Font.GothamBold; l.TextScaled=true; l.TextColor3=Color3.fromRGB(193,207,191); l.Parent=gui
 end
 function Map.build()
- local old = workspace:FindFirstChild('SilenceMap'); if old then old:Destroy() end
- local root = Instance.new('Folder'); root.Name = 'SilenceMap'; root.Parent = workspace
- local floor = Color3.fromRGB(46,49,48); local wall = Color3.fromRGB(76,80,74)
- part(root,'Ground',Vector3.new(240,2,180),Vector3.new(0,-1,0),floor)
- part(root,'Ceiling',Vector3.new(240,2,180),Vector3.new(0,19,0),Color3.fromRGB(35,38,37))
- for _, x in ipairs({-120,120}) do part(root,'OuterWall',Vector3.new(2,20,180),Vector3.new(x,9,0),wall) end
- for _, z in ipairs({-90,90}) do part(root,'OuterWall',Vector3.new(240,20,2),Vector3.new(0,9,z),wall) end
- -- Each partition contains generous openings for pathfinding and looping chases.
- for _, z in ipairs({-50,-18,18,50}) do
-  for _, x in ipairs({-90,-30,30,90}) do
-   part(root,'Partition',Vector3.new(42,20,2),Vector3.new(x,9,z),wall)
+ local old=workspace:FindFirstChild('SilenceMap'); if old then old:Destroy() end
+ local root=Instance.new('Folder'); root.Name='SilenceMap'; root.Parent=workspace
+ local floor=Color3.fromRGB(61,65,61); local wall=Color3.fromRGB(92,96,85)
+ part(root,'Ground',Vector3.new(240,2,180),Vector3.new(0,-1,0),floor,Enum.Material.Slate)
+ part(root,'Ceiling',Vector3.new(240,2,180),Vector3.new(0,19,0),Color3.fromRGB(35,38,37),Enum.Material.Concrete)
+ for _,x in ipairs({-120,120}) do part(root,'OuterWall',Vector3.new(2,20,180),Vector3.new(x,9,0),wall,Enum.Material.Brick) end
+ for _,z in ipairs({-90,90}) do part(root,'OuterWall',Vector3.new(240,20,2),Vector3.new(0,9,z),wall,Enum.Material.Brick) end
+ for _,z in ipairs({-50,-18,18,50}) do
+  for _,x in ipairs({-90,-30,30,90}) do
+   part(root,'Partition',Vector3.new(42,20,2),Vector3.new(x,9,z),wall,Enum.Material.Concrete)
+   local stripe=part(root,'Paint',Vector3.new(42,1.2,.1),Vector3.new(x,4,z-1.05),Color3.fromRGB(48,70,63),Enum.Material.SmoothPlastic); stripe.CanCollide=false; stripe.CastShadow=false
   end
  end
- for _, x in ipairs({-60,0,60}) do
-  for _, z in ipairs({-70,-34,0,34,70}) do
-   part(root,'Divider',Vector3.new(2,20,20),Vector3.new(x,9,z),wall)
-  end
- end
- local patrol = {}
- for _, x in ipairs({-100,-40,20,80}) do for _, z in ipairs({-75,-35,0,35,75}) do
-  table.insert(patrol,Vector3.new(x,2,z))
-  local lamp = part(root,'Lamp',Vector3.new(5,0.4,2),Vector3.new(x,17.7,z),Color3.fromRGB(176,174,143),Enum.Material.Glass)
-  local light = Instance.new('PointLight'); light.Range = 29; light.Brightness = 0.8; light.Color = Color3.fromRGB(186,199,167); light.Parent = lamp
+ for _,x in ipairs({-60,0,60}) do for _,z in ipairs({-70,-34,0,34,70}) do
+  part(root,'Divider',Vector3.new(2,20,20),Vector3.new(x,9,z),wall,Enum.Material.Concrete)
  end end
- for i=1,24 do
-  local x = ((i*47)%210)-105; local z = ((i*67)%150)-75
-  local desk = part(root,'AbandonedDesk',Vector3.new(8,3,4),Vector3.new(x,1.5,z),Color3.fromRGB(69,55,48),Enum.Material.Wood)
-  if i%4==0 then local stain=part(root,'Stain',Vector3.new(5,.03,3),Vector3.new(x,0.03,z+4),Color3.fromRGB(89,25,24)); stain.CanCollide=false end
+ local patrol={}; local lamps={}
+ for _,x in ipairs({-100,-40,20,80}) do for _,z in ipairs({-75,-35,0,35,75}) do table.insert(patrol,Vector3.new(x,2,z)) end end
+ -- Only eight real lights: fixtures and non-shadow-casting decoration stay inexpensive.
+ for _,x in ipairs({-90,-30,30,90}) do for _,z in ipairs({-45,45}) do
+  local lamp=part(root,'Lamp',Vector3.new(7,.3,2),Vector3.new(x,17.7,z),Color3.fromRGB(178,187,162),Enum.Material.Neon); lamp.CanCollide=false; lamp.CastShadow=false
+  local light=Instance.new('PointLight'); light.Range=47; light.Brightness=1.15; light.Shadows=false; light.Color=Color3.fromRGB(184,199,168); light.Parent=lamp; table.insert(lamps,light)
+ end end
+ for i=1,16 do
+  local x=((i*47)%206)-103; local z=((i*67)%146)-73
+  local desk=part(root,'AbandonedDesk',Vector3.new(7,2.5,3.5),Vector3.new(x,1.25,z),Color3.fromRGB(76,61,49),Enum.Material.WoodPlanks); desk.CastShadow=false
+  if i%3==0 then local stain=part(root,'Stain',Vector3.new(5,.04,3),Vector3.new(x,.03,z+4),Color3.fromRGB(83,28,26),Enum.Material.Slate); stain.CanCollide=false; stain.CastShadow=false end
  end
- local lobby = part(root,'LobbyFloor',Vector3.new(42,2,42),Vector3.new(0,99,0),Color3.fromRGB(38,42,42))
- for _, x in ipairs({-21,21}) do part(root,'LobbyWall',Vector3.new(2,12,42),Vector3.new(x,106,0),wall) end
- for _, z in ipairs({-21,21}) do part(root,'LobbyWall',Vector3.new(42,12,2),Vector3.new(0,106,z),wall) end
- local lobbyLight=Instance.new('PointLight'); lobbyLight.Range=45; lobbyLight.Brightness=2; lobbyLight.Parent=lobby
- local objects = Instance.new('Folder'); objects.Name='Interactive'; objects.Parent=root
- return {root=root, objects=objects, patrol=patrol, lobby=Vector3.new(0,103,0), spawn=Vector3.new(-105,3,-75), make=part, prompt=prompt}
+ sign(root,Vector3.new(-90,10,-51.2),'ПРИЁМНОЕ ОТДЕЛЕНИЕ'); sign(root,Vector3.new(30,10,16.8),'ЛАБОРАТОРИЯ'); sign(root,Vector3.new(90,10,-51.2),'ЭВАКУАЦИЯ')
+ local lobby=part(root,'LobbyFloor',Vector3.new(42,2,42),Vector3.new(0,99,0),Color3.fromRGB(38,42,42),Enum.Material.Slate)
+ for _,x in ipairs({-21,21}) do part(root,'LobbyWall',Vector3.new(2,12,42),Vector3.new(x,106,0),wall) end
+ for _,z in ipairs({-21,21}) do part(root,'LobbyWall',Vector3.new(42,12,2),Vector3.new(0,106,z),wall) end
+ local light=Instance.new('PointLight'); light.Range=45; light.Brightness=2; light.Shadows=false; light.Parent=lobby
+ local objects=Instance.new('Folder'); objects.Name='Interactive'; objects.Parent=root
+ return {root=root,objects=objects,patrol=patrol,lamps=lamps,lobby=Vector3.new(0,103,0),spawn=Vector3.new(-105,3,-75),make=part,prompt=prompt}
 end
 return Map
 ]=]
@@ -67,9 +74,10 @@ function Monster.start(map, config, isActive, emit)
  for _, spec in ipairs({{torso,Vector3.new(0,1,0)},{head,Vector3.new(0,4.3,0)}}) do
   spec[1].CFrame=root.CFrame*CFrame.new(spec[2]); local w=Instance.new('WeldConstraint'); w.Part0=root; w.Part1=spec[1]; w.Parent=root
  end
+ local arms={}
  for _, side in ipairs({-1,1}) do
   local limb=Instance.new('Part'); limb.Name='Arm'; limb.Size=Vector3.new(.8,6,.8); limb.Color=torso.Color; limb.CanCollide=false; limb.CFrame=root.CFrame*CFrame.new(side*2,-.2,0); limb.Parent=model
-  local w=Instance.new('WeldConstraint'); w.Part0=root; w.Part1=limb; w.Parent=root
+  local joint=Instance.new('Motor6D'); joint.Name='ArmJoint'; joint.Part0=root; joint.Part1=limb; joint.C0=CFrame.new(side*2,-.2,0); joint.Parent=root; table.insert(arms,joint)
  end
  local hum=Instance.new('Humanoid'); hum.MaxHealth=100000; hum.Health=100000; hum.WalkSpeed=config.MonsterSpeed; hum.DisplayDistanceType=Enum.HumanoidDisplayDistanceType.None; hum.Parent=model
  model.PrimaryPart=root; root:SetNetworkOwner(nil)
@@ -91,6 +99,7 @@ function Monster.start(map, config, isActive, emit)
   local waypointIndex=1; local pathPoints={}; local patrolIndex=1
   while model.Parent and isActive() do
    local now=os.clock(); local nearest,dist=nil,math.huge
+   for i,joint in ipairs(arms) do joint.C0=CFrame.new((i==1 and -2 or 2),-.2,0)*CFrame.Angles(math.sin(now*7)*(i==1 and .35 or -.35),0,0) end
    for _, player in ipairs(Players:GetPlayers()) do
     if visible(player) then local d=(player.Character.HumanoidRootPart.Position-root.Position).Magnitude; if d<dist then nearest=player; dist=d end end
    end
@@ -104,7 +113,7 @@ function Monster.start(map, config, isActive, emit)
     nextAttack=now+2; local victim=nearest.Character and nearest.Character:FindFirstChildOfClass('Humanoid'); if victim then victim:TakeDamage(40); emit('attack',nearest) end
    end
    if now>=nextPath and destination then
-    nextPath=now+1.5; local path=PathfindingService:CreatePath({AgentRadius=2,AgentHeight=6,AgentCanJump=true})
+    nextPath=now+2.5; local path=PathfindingService:CreatePath({AgentRadius=2,AgentHeight=6,AgentCanJump=true})
     local ok=pcall(function() path:ComputeAsync(root.Position,destination) end)
     if ok and path.Status==Enum.PathStatus.Success then pathPoints=path:GetWaypoints(); waypointIndex=math.min(2,#pathPoints) else pathPoints={} end
    end
@@ -129,6 +138,15 @@ local state=ReplicatedStorage.Silence.State
 local map=Map.build()
 Lighting.ClockTime=0; Lighting.Brightness=1; Lighting.Ambient=Color3.fromRGB(33,39,38); Lighting.OutdoorAmbient=Color3.fromRGB(25,29,28); Lighting.FogColor=Color3.fromRGB(33,39,38); Lighting.FogStart=20; Lighting.FogEnd=145
 local phase='Lobby'; local roundId=0; local hear=function() end; local lastRequest={}; local completed=0; local escapeOpen=false
+local hiding={}
+local function release(player, moveBack)
+ local record=hiding[player]; if not record then player:SetAttribute('Hidden',false); return end
+ hiding[player]=nil; player:SetAttribute('Hidden',false)
+ if record.locker.Parent then record.locker:SetAttribute('Occupied',false); record.prompt.Enabled=true end
+ if record.root.Parent then record.root.Anchored=false end
+ for object, transparency in pairs(record.visibility) do if object.Parent then object.Transparency=transparency end end
+ if moveBack and record.character.Parent and player.Character==record.character then record.character:PivotTo(record.exit) end
+end
 local function publish(text) state.Value=text end
 local function teleport(player, pos)
  local c=player.Character; if c then c:PivotTo(CFrame.new(pos)) end
@@ -138,13 +156,13 @@ local function setupPlayer(player)
  player.CharacterAdded:Connect(function(char)
   local h=char:WaitForChild('Humanoid',10); if not h then return end
   h.WalkSpeed=Config.WalkSpeed
-  h.Died:Connect(function() if player:GetAttribute('Status')=='Alive' then player:SetAttribute('Status','Dead'); player:SetAttribute('Hidden',false) end end)
+  h.Died:Connect(function() release(player,false); if player:GetAttribute('Status')=='Alive' then player:SetAttribute('Status','Dead') end end)
   task.wait(.2); if player:GetAttribute('Status')~='Alive' then teleport(player,map.lobby) end
  end)
  if player.Character then teleport(player,map.lobby) end
 end
 Players.PlayerAdded:Connect(setupPlayer); for _,p in ipairs(Players:GetPlayers()) do setupPlayer(p) end
-Players.PlayerRemoving:Connect(function(p) lastRequest[p]=nil end)
+Players.PlayerRemoving:Connect(function(p) release(p,false); lastRequest[p]=nil end)
 remote.OnServerEvent:Connect(function(player, action, value)
  if type(action)~='string' or #action>20 then return end
  local now=os.clock(); local last=lastRequest[player] or 0; if now-last<.02 then return end; lastRequest[player]=now
@@ -157,7 +175,7 @@ remote.OnServerEvent:Connect(function(player, action, value)
  elseif action=='Heal' and (player:GetAttribute('Medkit') or 0)>0 and h.Health<h.MaxHealth then
   player:SetAttribute('Medkit',player:GetAttribute('Medkit')-1); h.Health=math.min(h.MaxHealth,h.Health+45); hear(r.Position,25)
  elseif action=='Unhide' and player:GetAttribute('Hidden') then
-  player:SetAttribute('Hidden',false); r.Anchored=false; for _,p in ipairs(c:GetDescendants()) do if p:IsA('BasePart') and p.Name~='HumanoidRootPart' then p.Transparency=0 end end
+  release(player,true)
  end
 end)
 local function interactPart(name,pos,color,action,hold,callback)
@@ -188,12 +206,26 @@ local function roundObjects()
   interactPart('Шкаф',pos,Color3.fromRGB(70,78,72),'Спрятаться',.7,function(player,p)
    if player:GetAttribute('Hidden') or p:GetAttribute('Occupied') then return end
    local c=player.Character; local r=c and c:FindFirstChild('HumanoidRootPart'); if not r then return end
-   p:SetAttribute('Occupied',true); player:SetAttribute('Hidden',true); c:PivotTo(p.CFrame*CFrame.new(0,0,-3)); r.Anchored=true
-   for _,part in ipairs(c:GetDescendants()) do if part:IsA('BasePart') then part.Transparency=1 end end
-   task.spawn(function() while p.Parent and player.Parent and player:GetAttribute('Hidden') and player:GetAttribute('Status')=='Alive' do task.wait(.5) end; if p.Parent then p:SetAttribute('Occupied',false) end; if r.Parent then r.Anchored=false end end)
+   local pr=p:FindFirstChildOfClass('ProximityPrompt'); if not pr then return end
+   local record={locker=p,prompt=pr,character=c,root=r,exit=c:GetPivot(),visibility={}}
+   for _,item in ipairs(c:GetDescendants()) do
+    if item:IsA('BasePart') or item:IsA('Decal') then record.visibility[item]=item.Transparency; item.Transparency=1 end
+   end
+   hiding[player]=record; p:SetAttribute('Occupied',true); pr.Enabled=false; player:SetAttribute('Hidden',true)
+   c:PivotTo(p.CFrame*CFrame.new(0,0,-3)); r.Anchored=true
   end)
  end
 end
+-- A single low-frequency task controls occasional light flickers.
+task.spawn(function()
+ while map.root.Parent do
+  task.wait(math.random(9,18))
+  if phase=='Round' and #map.lamps>0 then
+   local lamp=map.lamps[math.random(1,#map.lamps)]
+   if lamp.Parent then lamp.Enabled=false; task.wait(.16); if lamp.Parent then lamp.Enabled=true end end
+  end
+ end
+end)
 -- Server owns movement speed, stamina, fear and noise; clients only request intent.
 task.spawn(function()
  while true do
@@ -225,7 +257,7 @@ task.spawn(function()
   if #ready>=Config.MinimumPlayers then
    roundId+=1; local thisRound=roundId; phase='Round'; roundObjects()
    for i,p in ipairs(ready) do
-    p:SetAttribute('Status','Alive'); p:SetAttribute('Hidden',false); p:SetAttribute('Stamina',100); p:SetAttribute('Fear',0); p:SetAttribute('Noise',2); p:SetAttribute('Medkit',1); p:SetAttribute('MoveMode','walk'); p:SetAttribute('Exhausted',false)
+    p:SetAttribute('Result',nil); p:SetAttribute('Status','Alive'); p:SetAttribute('Hidden',false); p:SetAttribute('Stamina',100); p:SetAttribute('Fear',0); p:SetAttribute('Noise',2); p:SetAttribute('Medkit',1); p:SetAttribute('MoveMode','walk'); p:SetAttribute('Exhausted',false)
     if not p.Character or not p.Character:FindFirstChildOfClass('Humanoid') or p.Character:FindFirstChildOfClass('Humanoid').Health<=0 then p:LoadCharacter() end
     teleport(p,map.spawn+Vector3.new((i-1)*3,0,0))
    end
@@ -237,6 +269,7 @@ task.spawn(function()
    end
    phase='Results'; hear=function() end
    for _,p in ipairs(ready) do
+    release(p,false)
     local won=p:GetAttribute('Status')=='Escaped'; p:SetAttribute('Result',won and 'ПОБЕГ' or 'ПОРАЖЕНИЕ'); p:SetAttribute('Status','Lobby'); p:SetAttribute('Hidden',false); p:SetAttribute('Ready',false)
     local c=p.Character; local r=c and c:FindFirstChild('HumanoidRootPart'); if r then r.Anchored=false end
     p:LoadCharacter()
@@ -246,7 +279,7 @@ task.spawn(function()
  end
 end)
 ]=]
-source.Client = [=[local Players=game:GetService('Players'); local UIS=game:GetService('UserInputService'); local RS=game:GetService('ReplicatedStorage'); local RunService=game:GetService('RunService')
+source.Client = [=[local Players=game:GetService('Players'); local UIS=game:GetService('UserInputService'); local RS=game:GetService('ReplicatedStorage'); local RunService=game:GetService('RunService'); local SoundService=game:GetService('SoundService')
 local player=Players.LocalPlayer; local remote=RS:WaitForChild('Silence'):WaitForChild('Action'); local state=RS.Silence:WaitForChild('State')
 local gui=Instance.new('ScreenGui'); gui.Name='SilenceHUD'; gui.ResetOnSpawn=false; gui.Parent=player:WaitForChild('PlayerGui')
 local function label(name,size,pos,text,parent)
@@ -259,10 +292,22 @@ local play=Instance.new('TextButton'); play.Size=UDim2.fromOffset(220,54); play.
 play.Activated:Connect(function() remote:FireServer('Play'); shade.Visible=false end)
 local top=label('Objectives',UDim2.new(.8,0,0,60),UDim2.new(.1,0,0,12),'',gui); top.Font=Enum.Font.GothamBold
 local stats=label('Stats',UDim2.fromOffset(300,100),UDim2.new(0,20,1,-120),'',gui); stats.TextXAlignment=Enum.TextXAlignment.Left; stats.TextYAlignment=Enum.TextYAlignment.Bottom
-local tips=label('Tips',UDim2.new(.65,0,0,50),UDim2.new(.175,0,1,-60),'SHIFT бег  •  C присесть  •  H аптечка  •  Q шум  •  E взаимодействие / выйти',gui); tips.TextSize=13
+local tips=label('Tips',UDim2.new(.65,0,0,50),UDim2.new(.175,0,1,-60),'SHIFT бег  •  C присесть  •  H аптечка  •  Q шум  •  E взаимодействие  •  X выйти из шкафа',gui); tips.TextSize=13
+local exitButton=Instance.new('TextButton'); exitButton.Size=UDim2.fromOffset(250,48); exitButton.Position=UDim2.new(.5,-125,.72,0); exitButton.BackgroundColor3=Color3.fromRGB(99,72,66); exitButton.TextColor3=Color3.new(1,1,1); exitButton.Font=Enum.Font.GothamBold; exitButton.TextSize=17; exitButton.Text='ВЫЙТИ ИЗ ШКАФА [X]'; exitButton.Visible=false; exitButton.Parent=gui
+exitButton.Activated:Connect(function() remote:FireServer('Unhide') end)
+local soundButton=Instance.new('TextButton'); soundButton.Size=UDim2.fromOffset(120,34); soundButton.Position=UDim2.new(1,-130,0,15); soundButton.BackgroundColor3=Color3.fromRGB(48,58,54); soundButton.TextColor3=Color3.new(1,1,1); soundButton.Font=Enum.Font.Gotham; soundButton.TextSize=14; soundButton.Text='ЗВУК: ВКЛ'; soundButton.Parent=gui
+local soundEnabled=true
+soundButton.Activated:Connect(function() soundEnabled=not soundEnabled; soundButton.Text=soundEnabled and 'ЗВУК: ВКЛ' or 'ЗВУК: ВЫКЛ' end)
+-- Roblox's own character sound files; no third-party or invented asset IDs.
+local function sound(name,id,speed)
+ local s=Instance.new('Sound'); s.Name=name; s.SoundId=id; s.Volume=0; s.Looped=true; s.PlaybackSpeed=speed; s.Parent=SoundService; s:Play(); return s
+end
+local ambience=sound('SilenceAmbience','rbxasset://sounds/action_falling.ogg',.4)
+local footsteps=sound('SilenceThreat','rbxasset://sounds/action_footsteps_plastic.mp3',.65)
 local result=label('Result',UDim2.fromScale(.6,.2),UDim2.fromScale(.2,.38),'',gui); result.Font=Enum.Font.GothamBold; result.TextSize=36; result.Visible=false
 local function move(mode) remote:FireServer('Move',mode) end
 UIS.InputBegan:Connect(function(input,processed)
+ if input.KeyCode==Enum.KeyCode.X and player:GetAttribute('Hidden') then remote:FireServer('Unhide'); return end
  if processed then return end
  if input.KeyCode==Enum.KeyCode.LeftShift then move('sprint') elseif input.KeyCode==Enum.KeyCode.C then move('crouch') elseif input.KeyCode==Enum.KeyCode.H then remote:FireServer('Heal') elseif input.KeyCode==Enum.KeyCode.Q then remote:FireServer('Noise') elseif input.KeyCode==Enum.KeyCode.E and player:GetAttribute('Hidden') then remote:FireServer('Unhide') end
 end)
@@ -270,10 +315,18 @@ UIS.InputEnded:Connect(function(input) if input.KeyCode==Enum.KeyCode.LeftShift 
 player:GetAttributeChangedSignal('Result'):Connect(function()
  local text=player:GetAttribute('Result'); if not text then return end; result.Text=text; result.Visible=true; task.delay(7,function() result.Visible=false; shade.Visible=true end)
 end)
-RunService.RenderStepped:Connect(function()
+local nextUpdate=0
+RunService.Heartbeat:Connect(function()
+ if os.clock()<nextUpdate then return end; nextUpdate=os.clock()+.2
  top.Text=state.Value
+ exitButton.Visible=player:GetAttribute('Hidden')==true
+ local active=player:GetAttribute('Status')=='Alive'
+ local monster=workspace:FindFirstChild('SilenceMap'); monster=monster and monster:FindFirstChild('TheListener'); local mr=monster and monster:FindFirstChild('HumanoidRootPart'); local pr=player.Character and player.Character:FindFirstChild('HumanoidRootPart')
+ local proximity=mr and pr and math.clamp(1-(mr.Position-pr.Position).Magnitude/85,0,1) or 0
+ ambience.Volume=(soundEnabled and active) and (.05+proximity*.12) or 0
+ footsteps.Volume=(soundEnabled and active) and proximity*.3 or 0
  local h=player.Character and player.Character:FindFirstChildOfClass('Humanoid')
- stats.Text=string.format('ЗДОРОВЬЕ  %d\nВЫНОСЛИВОСТЬ  %d\nСТРАХ  %d\nАПТЕЧКА %d   •   ШУМ %d',h and h.Health or 0,player:GetAttribute('Stamina') or 0,player:GetAttribute('Fear') or 0,player:GetAttribute('Medkit') or 0,player:GetAttribute('Noise') or 0)
+ stats.Text=string.format('ЗДОРОВЬЕ  %.0f\nВЫНОСЛИВОСТЬ  %.0f\nСТРАХ  %.0f\nАПТЕЧКА %d   •   ШУМ %d',h and h.Health or 0,player:GetAttribute('Stamina') or 0,player:GetAttribute('Fear') or 0,player:GetAttribute('Medkit') or 0,player:GetAttribute('Noise') or 0)
 end)
 ]=]
 

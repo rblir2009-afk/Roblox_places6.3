@@ -9,6 +9,15 @@ local state=ReplicatedStorage.Silence.State
 local map=Map.build()
 Lighting.ClockTime=0; Lighting.Brightness=1; Lighting.Ambient=Color3.fromRGB(33,39,38); Lighting.OutdoorAmbient=Color3.fromRGB(25,29,28); Lighting.FogColor=Color3.fromRGB(33,39,38); Lighting.FogStart=20; Lighting.FogEnd=145
 local phase='Lobby'; local roundId=0; local hear=function() end; local lastRequest={}; local completed=0; local escapeOpen=false
+local hiding={}
+local function release(player, moveBack)
+ local record=hiding[player]; if not record then player:SetAttribute('Hidden',false); return end
+ hiding[player]=nil; player:SetAttribute('Hidden',false)
+ if record.locker.Parent then record.locker:SetAttribute('Occupied',false); record.prompt.Enabled=true end
+ if record.root.Parent then record.root.Anchored=false end
+ for object, transparency in pairs(record.visibility) do if object.Parent then object.Transparency=transparency end end
+ if moveBack and record.character.Parent and player.Character==record.character then record.character:PivotTo(record.exit) end
+end
 local function publish(text) state.Value=text end
 local function teleport(player, pos)
  local c=player.Character; if c then c:PivotTo(CFrame.new(pos)) end
@@ -18,13 +27,13 @@ local function setupPlayer(player)
  player.CharacterAdded:Connect(function(char)
   local h=char:WaitForChild('Humanoid',10); if not h then return end
   h.WalkSpeed=Config.WalkSpeed
-  h.Died:Connect(function() if player:GetAttribute('Status')=='Alive' then player:SetAttribute('Status','Dead'); player:SetAttribute('Hidden',false) end end)
+  h.Died:Connect(function() release(player,false); if player:GetAttribute('Status')=='Alive' then player:SetAttribute('Status','Dead') end end)
   task.wait(.2); if player:GetAttribute('Status')~='Alive' then teleport(player,map.lobby) end
  end)
  if player.Character then teleport(player,map.lobby) end
 end
 Players.PlayerAdded:Connect(setupPlayer); for _,p in ipairs(Players:GetPlayers()) do setupPlayer(p) end
-Players.PlayerRemoving:Connect(function(p) lastRequest[p]=nil end)
+Players.PlayerRemoving:Connect(function(p) release(p,false); lastRequest[p]=nil end)
 remote.OnServerEvent:Connect(function(player, action, value)
  if type(action)~='string' or #action>20 then return end
  local now=os.clock(); local last=lastRequest[player] or 0; if now-last<.02 then return end; lastRequest[player]=now
@@ -37,7 +46,7 @@ remote.OnServerEvent:Connect(function(player, action, value)
  elseif action=='Heal' and (player:GetAttribute('Medkit') or 0)>0 and h.Health<h.MaxHealth then
   player:SetAttribute('Medkit',player:GetAttribute('Medkit')-1); h.Health=math.min(h.MaxHealth,h.Health+45); hear(r.Position,25)
  elseif action=='Unhide' and player:GetAttribute('Hidden') then
-  player:SetAttribute('Hidden',false); r.Anchored=false; for _,p in ipairs(c:GetDescendants()) do if p:IsA('BasePart') and p.Name~='HumanoidRootPart' then p.Transparency=0 end end
+  release(player,true)
  end
 end)
 local function interactPart(name,pos,color,action,hold,callback)
@@ -68,12 +77,26 @@ local function roundObjects()
   interactPart('Шкаф',pos,Color3.fromRGB(70,78,72),'Спрятаться',.7,function(player,p)
    if player:GetAttribute('Hidden') or p:GetAttribute('Occupied') then return end
    local c=player.Character; local r=c and c:FindFirstChild('HumanoidRootPart'); if not r then return end
-   p:SetAttribute('Occupied',true); player:SetAttribute('Hidden',true); c:PivotTo(p.CFrame*CFrame.new(0,0,-3)); r.Anchored=true
-   for _,part in ipairs(c:GetDescendants()) do if part:IsA('BasePart') then part.Transparency=1 end end
-   task.spawn(function() while p.Parent and player.Parent and player:GetAttribute('Hidden') and player:GetAttribute('Status')=='Alive' do task.wait(.5) end; if p.Parent then p:SetAttribute('Occupied',false) end; if r.Parent then r.Anchored=false end end)
+   local pr=p:FindFirstChildOfClass('ProximityPrompt'); if not pr then return end
+   local record={locker=p,prompt=pr,character=c,root=r,exit=c:GetPivot(),visibility={}}
+   for _,item in ipairs(c:GetDescendants()) do
+    if item:IsA('BasePart') or item:IsA('Decal') then record.visibility[item]=item.Transparency; item.Transparency=1 end
+   end
+   hiding[player]=record; p:SetAttribute('Occupied',true); pr.Enabled=false; player:SetAttribute('Hidden',true)
+   c:PivotTo(p.CFrame*CFrame.new(0,0,-3)); r.Anchored=true
   end)
  end
 end
+-- A single low-frequency task controls occasional light flickers.
+task.spawn(function()
+ while map.root.Parent do
+  task.wait(math.random(9,18))
+  if phase=='Round' and #map.lamps>0 then
+   local lamp=map.lamps[math.random(1,#map.lamps)]
+   if lamp.Parent then lamp.Enabled=false; task.wait(.16); if lamp.Parent then lamp.Enabled=true end end
+  end
+ end
+end)
 -- Server owns movement speed, stamina, fear and noise; clients only request intent.
 task.spawn(function()
  while true do
@@ -105,7 +128,7 @@ task.spawn(function()
   if #ready>=Config.MinimumPlayers then
    roundId+=1; local thisRound=roundId; phase='Round'; roundObjects()
    for i,p in ipairs(ready) do
-    p:SetAttribute('Status','Alive'); p:SetAttribute('Hidden',false); p:SetAttribute('Stamina',100); p:SetAttribute('Fear',0); p:SetAttribute('Noise',2); p:SetAttribute('Medkit',1); p:SetAttribute('MoveMode','walk'); p:SetAttribute('Exhausted',false)
+    p:SetAttribute('Result',nil); p:SetAttribute('Status','Alive'); p:SetAttribute('Hidden',false); p:SetAttribute('Stamina',100); p:SetAttribute('Fear',0); p:SetAttribute('Noise',2); p:SetAttribute('Medkit',1); p:SetAttribute('MoveMode','walk'); p:SetAttribute('Exhausted',false)
     if not p.Character or not p.Character:FindFirstChildOfClass('Humanoid') or p.Character:FindFirstChildOfClass('Humanoid').Health<=0 then p:LoadCharacter() end
     teleport(p,map.spawn+Vector3.new((i-1)*3,0,0))
    end
@@ -117,6 +140,7 @@ task.spawn(function()
    end
    phase='Results'; hear=function() end
    for _,p in ipairs(ready) do
+    release(p,false)
     local won=p:GetAttribute('Status')=='Escaped'; p:SetAttribute('Result',won and 'ПОБЕГ' or 'ПОРАЖЕНИЕ'); p:SetAttribute('Status','Lobby'); p:SetAttribute('Hidden',false); p:SetAttribute('Ready',false)
     local c=p.Character; local r=c and c:FindFirstChild('HumanoidRootPart'); if r then r.Anchored=false end
     p:LoadCharacter()

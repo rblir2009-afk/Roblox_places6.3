@@ -9,9 +9,10 @@ function Monster.start(map, config, isActive, emit)
  for _, spec in ipairs({{torso,Vector3.new(0,1,0)},{head,Vector3.new(0,4.3,0)}}) do
   spec[1].CFrame=root.CFrame*CFrame.new(spec[2]); local w=Instance.new('WeldConstraint'); w.Part0=root; w.Part1=spec[1]; w.Parent=root
  end
+ local arms={}
  for _, side in ipairs({-1,1}) do
   local limb=Instance.new('Part'); limb.Name='Arm'; limb.Size=Vector3.new(.8,6,.8); limb.Color=torso.Color; limb.CanCollide=false; limb.CFrame=root.CFrame*CFrame.new(side*2,-.2,0); limb.Parent=model
-  local w=Instance.new('WeldConstraint'); w.Part0=root; w.Part1=limb; w.Parent=root
+  local joint=Instance.new('Motor6D'); joint.Name='ArmJoint'; joint.Part0=root; joint.Part1=limb; joint.C0=CFrame.new(side*2,-.2,0); joint.Parent=root; table.insert(arms,joint)
  end
  local hum=Instance.new('Humanoid'); hum.MaxHealth=100000; hum.Health=100000; hum.WalkSpeed=config.MonsterSpeed; hum.DisplayDistanceType=Enum.HumanoidDisplayDistanceType.None; hum.Parent=model
  model.PrimaryPart=root; root:SetNetworkOwner(nil)
@@ -33,6 +34,7 @@ function Monster.start(map, config, isActive, emit)
   local waypointIndex=1; local pathPoints={}; local patrolIndex=1
   while model.Parent and isActive() do
    local now=os.clock(); local nearest,dist=nil,math.huge
+   for i,joint in ipairs(arms) do joint.C0=CFrame.new((i==1 and -2 or 2),-.2,0)*CFrame.Angles(math.sin(now*7)*(i==1 and .35 or -.35),0,0) end
    for _, player in ipairs(Players:GetPlayers()) do
     if visible(player) then local d=(player.Character.HumanoidRootPart.Position-root.Position).Magnitude; if d<dist then nearest=player; dist=d end end
    end
@@ -46,7 +48,7 @@ function Monster.start(map, config, isActive, emit)
     nextAttack=now+2; local victim=nearest.Character and nearest.Character:FindFirstChildOfClass('Humanoid'); if victim then victim:TakeDamage(40); emit('attack',nearest) end
    end
    if now>=nextPath and destination then
-    nextPath=now+1.5; local path=PathfindingService:CreatePath({AgentRadius=2,AgentHeight=6,AgentCanJump=true})
+    nextPath=now+2.5; local path=PathfindingService:CreatePath({AgentRadius=2,AgentHeight=6,AgentCanJump=true})
     local ok=pcall(function() path:ComputeAsync(root.Position,destination) end)
     if ok and path.Status==Enum.PathStatus.Success then pathPoints=path:GetWaypoints(); waypointIndex=math.min(2,#pathPoints) else pathPoints={} end
    end
