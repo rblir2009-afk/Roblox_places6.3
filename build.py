@@ -9,6 +9,7 @@ sources = {
     'Monster': 'Monster.luau',
     'Server': 'Server.server.luau',
     'Client': 'Client.client.luau',
+    'Animation': 'Animation.client.luau',
 }
 def quoted(text):
     level = '='
@@ -23,7 +24,7 @@ out.append('''
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
 local StarterPlayer = game:GetService("StarterPlayer")
-for _, spec in ipairs({{ReplicatedStorage, "Silence"}, {ServerScriptService, "SilenceModules"}, {ServerScriptService, "SilenceServer"}, {StarterPlayer.StarterPlayerScripts, "SilenceClient"}}) do local item = spec[1]:FindFirstChild(spec[2]); if item then item:Destroy() end end
+for _, spec in ipairs({{ReplicatedStorage, "Silence"}, {ServerScriptService, "SilenceModules"}, {ServerScriptService, "SilenceServer"}, {StarterPlayer.StarterPlayerScripts, "SilenceClient"}, {StarterPlayer.StarterPlayerScripts, "SilenceAnimation"}}) do local item = spec[1]:FindFirstChild(spec[2]); if item then item:Destroy() end end
 local shared = Instance.new("Folder"); shared.Name = "Silence"; shared.Parent = ReplicatedStorage
 local action = Instance.new("RemoteEvent"); action.Name = "Action"; action.Parent = shared
 local state = Instance.new("StringValue"); state.Name = "State"; state.Value = "Загрузка..."; state.Parent = shared
@@ -36,6 +37,7 @@ scriptObject("ModuleScript", "Map", source.Map, modules)
 scriptObject("ModuleScript", "Monster", source.Monster, modules)
 scriptObject("Script", "SilenceServer", source.Server, ServerScriptService)
 scriptObject("LocalScript", "SilenceClient", source.Client, StarterPlayer.StarterPlayerScripts)
+scriptObject("LocalScript", "SilenceAnimation", source.Animation, StarterPlayer.StarterPlayerScripts)
 print("ПАЛАТА ТИШИНЫ установлена. Сохраните место и запустите Play для проверки.")
 ''')
 (ROOT / 'Installer.luau').write_text(''.join(out), encoding='utf-8')

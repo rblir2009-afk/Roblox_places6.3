@@ -24,6 +24,15 @@ class PackageTest(unittest.TestCase):
         self.assertIn('object.Transparency=transparency', server)
         self.assertIn('record.root.Anchored=false', server)
 
+    def test_hud_and_animation_packaged(self):
+        client = (ROOT / 'src/Client.client.luau').read_text(encoding='utf-8')
+        animation = (ROOT / 'src/Animation.client.luau').read_text(encoding='utf-8')
+        installer = (ROOT / 'Installer.luau').read_text(encoding='utf-8')
+        self.assertIn("makeCard(other)", client)
+        self.assertIn("GetAttribute('Completed')", client)
+        self.assertIn('RunService.PreSimulation', animation)
+        self.assertIn("'SilenceAnimation'".replace("'", '"'), installer)
+
     def test_combat_and_repair_wiring(self):
         server = (ROOT / 'src/Server.server.luau').read_text(encoding='utf-8')
         monster = (ROOT / 'src/Monster.luau').read_text(encoding='utf-8')

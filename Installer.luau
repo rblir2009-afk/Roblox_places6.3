@@ -55,6 +55,27 @@ function Map.build()
   local desk=part(root,'AbandonedDesk',Vector3.new(7,2.5,3.5),Vector3.new(x,1.25,z),Color3.fromRGB(76,61,49),Enum.Material.WoodPlanks); desk.CastShadow=false
   if i%3==0 then local stain=part(root,'Stain',Vector3.new(5,.04,3),Vector3.new(x,.03,z+4),Color3.fromRGB(83,28,26),Enum.Material.Slate); stain.CanCollide=false; stain.CastShadow=false end
  end
+ -- Fixed decorative geometry: no extra lights, collision, shadows or pathfinding obstacles.
+ local function decor(name,size,pos,color,material)
+  local p=part(root,name,size,pos,color,material); p.CanCollide=false; p.CanTouch=false; p.CanQuery=false; p.CastShadow=false; return p
+ end
+ for _,z in ipairs({-72,-7,63}) do
+  decor('CeilingPipe',Vector3.new(234,.6,.6),Vector3.new(0,16,z),Color3.fromRGB(66,70,67),Enum.Material.Metal)
+  decor('CableTray',Vector3.new(234,.15,1.4),Vector3.new(0,16.5,z+2),Color3.fromRGB(55,57,54),Enum.Material.CorrodedMetal)
+ end
+ for _,z in ipairs({-50,-18,18,50}) do for _,x in ipairs({-90,-30,30,90}) do
+  decor('WallPanel',Vector3.new(8,5,.14),Vector3.new(x+11,8,z-1.08),Color3.fromRGB(61,69,64),Enum.Material.CorrodedMetal)
+  decor('WarningMark',Vector3.new(2,2,.16),Vector3.new(x+11,8,z-1.18),Color3.fromRGB(155,126,69),Enum.Material.Metal)
+ end end
+ for i=1,18 do
+  local x=((i*53)%204)-102; local z=((i*71)%144)-72
+  local paper=decor('DiscardedFile',Vector3.new(2,.05,1.4),Vector3.new(x,.04,z),Color3.fromRGB(157,151,124),Enum.Material.SmoothPlastic)
+  paper.Orientation=Vector3.new(0,(i*47)%180,0)
+ end
+ for _,pos in ipairs({Vector3.new(-95,3,-86),Vector3.new(-35,3,86),Vector3.new(25,3,-86),Vector3.new(85,3,86)}) do
+  decor('StorageCabinet',Vector3.new(7,6,2),pos,Color3.fromRGB(69,72,65),Enum.Material.CorrodedMetal)
+  decor('CabinetSeam',Vector3.new(.08,5.4,.1),pos+Vector3.new(0,0,-1.08),Color3.fromRGB(30,34,31),Enum.Material.Metal)
+ end
  sign(root,Vector3.new(-90,10,-51.2),'ПРИЁМНОЕ ОТДЕЛЕНИЕ'); sign(root,Vector3.new(30,10,16.8),'ЛАБОРАТОРИЯ'); sign(root,Vector3.new(90,10,-51.2),'ЭВАКУАЦИЯ')
  local lobby=part(root,'LobbyFloor',Vector3.new(42,2,42),Vector3.new(0,99,0),Color3.fromRGB(38,42,42),Enum.Material.Slate)
  for _,x in ipairs({-21,21}) do part(root,'LobbyWall',Vector3.new(2,12,42),Vector3.new(x,106,0),wall) end
@@ -79,9 +100,13 @@ function Monster.start(map, config, isActive, emit)
  local arms={}
  for _, side in ipairs({-1,1}) do
   local limb=Instance.new('Part'); limb.Name='Arm'; limb.Size=Vector3.new(.8,6,.8); limb.Color=torso.Color; limb.CanCollide=false; limb.CFrame=root.CFrame*CFrame.new(side*2,-.2,0); limb.Parent=model
-  local joint=Instance.new('Motor6D'); joint.Name='ArmJoint'; joint.Part0=root; joint.Part1=limb; joint.C0=CFrame.new(side*2,-.2,0); joint.Parent=root; table.insert(arms,joint)
+  local joint=Instance.new('Motor6D'); joint.Name=side<0 and 'LeftArmJoint' or 'RightArmJoint'; joint.Part0=root; joint.Part1=limb; joint.C0=CFrame.new(side*2,-.2,0); joint.Parent=root; table.insert(arms,joint)
  end
- local hum=Instance.new('Humanoid'); hum.MaxHealth=100000; hum.Health=100000; hum.WalkSpeed=config.MonsterSpeed; hum.DisplayDistanceType=Enum.HumanoidDisplayDistanceType.None; hum.Parent=model
+ for _,side in ipairs({-1,1}) do
+  local limb=Instance.new('Part'); limb.Name=side<0 and 'LeftLeg' or 'RightLeg'; limb.Size=Vector3.new(1,3,1); limb.Color=torso.Color; limb.CanCollide=false; limb.CFrame=root.CFrame*CFrame.new(side*.75,-1.5,0); limb.Parent=model
+  local joint=Instance.new('Motor6D'); joint.Name=side<0 and 'LeftLegJoint' or 'RightLegJoint'; joint.Part0=root; joint.Part1=limb; joint.C0=CFrame.new(side*.75,-1.5,0); joint.Parent=root
+ end
+ local hum=Instance.new('Humanoid'); hum.HipHeight=2; hum.MaxHealth=100000; hum.Health=100000; hum.WalkSpeed=config.MonsterSpeed; hum.DisplayDistanceType=Enum.HumanoidDisplayDistanceType.None; hum.Parent=model
  model.PrimaryPart=root; root:SetNetworkOwner(nil)
  local noisePos, noiseTime, nextAttack, nextPath = nil,0,0,0
  local target, lastSeen, lastSeenTime = nil,nil,0
@@ -101,7 +126,6 @@ function Monster.start(map, config, isActive, emit)
   local waypointIndex=1; local pathPoints={}; local patrolIndex=1
   while model.Parent and isActive() do
    local now=os.clock(); local nearest,dist=nil,math.huge
-   for i,joint in ipairs(arms) do joint.C0=CFrame.new((i==1 and -2 or 2),-.2,0)*CFrame.Angles(math.sin(now*7)*(i==1 and .35 or -.35),0,0) end
    for _, player in ipairs(Players:GetPlayers()) do
     if visible(player) then local d=(player.Character.HumanoidRootPart.Position-root.Position).Magnitude; if d<dist then nearest=player; dist=d end end
    end
@@ -112,7 +136,7 @@ function Monster.start(map, config, isActive, emit)
    elseif noisePos and now-noiseTime<9 then destination=noisePos; hum.WalkSpeed=config.MonsterSpeed
    else destination=map.patrol[patrolIndex]; hum.WalkSpeed=config.MonsterSpeed; if (root.Position-destination).Magnitude<8 then patrolIndex=patrolIndex%#map.patrol+1 end end
    if nearest and dist<5 and now>nextAttack then
-    nextAttack=now+2; emit('attack',nearest)
+    nextAttack=now+2; model:SetAttribute('AttackUntil',workspace:GetServerTimeNow()+.5); emit('attack',nearest)
    end
    if now>=nextPath and destination then
     nextPath=now+2.5; local path=PathfindingService:CreatePath({AgentRadius=2,AgentHeight=6,AgentCanJump=true})
@@ -173,12 +197,17 @@ Players.PlayerRemoving:Connect(function(p) release(p,false); lastRequest[p]=nil;
 -- ProximityPrompt events are client-influenced; validate duration as well as distance.
 local function guardedPrompt(prompt, callback)
  local holds={}
- prompt.PromptButtonHoldBegan:Connect(function(player) holds[player]=os.clock() end)
+ prompt.PromptButtonHoldBegan:Connect(function(player)
+  holds[player]=os.clock()
+  if player:GetAttribute('Status')=='Alive' and not player:GetAttribute('Hidden') then player:SetAttribute('InteractionUntil',workspace:GetServerTimeNow()+prompt.HoldDuration+1) end
+ end)
  prompt.PromptButtonHoldEnded:Connect(function(player)
+  player:SetAttribute('InteractionUntil',0)
   local start=holds[player]
   if start and os.clock()-start < prompt.HoldDuration-.25 then holds[player]=nil end
  end)
  prompt.Triggered:Connect(function(player)
+  player:SetAttribute('InteractionUntil',0)
   local start=holds[player]; holds[player]=nil
   if prompt.HoldDuration>0 and (not start or os.clock()-start < prompt.HoldDuration-.25) then return end
   callback(player)
@@ -187,7 +216,7 @@ end
 local function validAttack(attacker)
  if phase~='Round' or attacker~=killer or attacker:GetAttribute('Status')~='Monster' then return end
  local now=os.clock(); if now-(lastAttack[attacker] or 0)<Config.AttackCooldown then return end
- lastAttack[attacker]=now
+ lastAttack[attacker]=now; attacker:SetAttribute('AttackUntil',workspace:GetServerTimeNow()+.5)
  local character=attacker.Character; local root=character and character:FindFirstChild('HumanoidRootPart'); local hum=character and character:FindFirstChildOfClass('Humanoid')
  if not root or not hum or hum.Health<=0 then return end
  local best,bestDistance=nil,Config.AttackRange
@@ -245,7 +274,7 @@ local function interactPart(name,pos,color,action,hold,callback)
  return p
 end
 local function roundObjects()
- map.objects:ClearAllChildren(); completed=0; escapeOpen=false
+ map.objects:ClearAllChildren(); completed=0; escapeOpen=false; state:SetAttribute('Completed',0)
  local candidates={Vector3.new(-95,2,55),Vector3.new(-45,2,-65),Vector3.new(15,2,35),Vector3.new(75,2,-35),Vector3.new(95,2,65),Vector3.new(-90,2,-30),Vector3.new(35,2,-70)}
  for i=#candidates,2,-1 do local j=math.random(i); candidates[i],candidates[j]=candidates[j],candidates[i] end
  for i=1,Config.FuseCount do
@@ -253,7 +282,7 @@ local function roundObjects()
    if p:GetAttribute('Done') then return end
    local progress=(p:GetAttribute('Progress') or 0)+1; p:SetAttribute('Progress',progress); hear(p.Position,85)
    if progress<Config.RepairSegments then pr.ActionText='Чинить ('..progress..'/'..Config.RepairSegments..')'; return end
-   p:SetAttribute('Done',true); completed+=1; p.Color=Color3.fromRGB(64,160,115); pr.Enabled=false
+   p:SetAttribute('Done',true); completed+=1; state:SetAttribute('Completed',completed); p.Color=Color3.fromRGB(64,160,115); pr.Enabled=false
    publish('Реле: '..completed..'/'..Config.FuseCount..'  •  '..(completed==Config.FuseCount and 'Откройте эвакуационный шлюз' or 'Восстановите питание'))
   end)
  end
@@ -376,42 +405,88 @@ task.spawn(function()
  end
 end)
 ]=]
-source.Client = [=[local Debris=game:GetService('Debris'); local Players=game:GetService('Players'); local UIS=game:GetService('UserInputService'); local RS=game:GetService('ReplicatedStorage'); local RunService=game:GetService('RunService'); local SoundService=game:GetService('SoundService')
-local player=Players.LocalPlayer; local remote=RS:WaitForChild('Silence'):WaitForChild('Action'); local state=RS.Silence:WaitForChild('State')
-local gui=Instance.new('ScreenGui'); gui.Name='SilenceHUD'; gui.ResetOnSpawn=false; gui.Parent=player:WaitForChild('PlayerGui')
-local function label(name,size,pos,text,parent)
- local l=Instance.new('TextLabel'); l.Name=name; l.Size=size; l.Position=pos; l.BackgroundTransparency=1; l.TextColor3=Color3.fromRGB(222,226,215); l.Font=Enum.Font.Gotham; l.TextSize=16; l.Text=text; l.TextWrapped=true; l.Parent=parent or gui; return l
+source.Client = [=[local Debris=game:GetService('Debris')
+local Players=game:GetService('Players')
+local UIS=game:GetService('UserInputService')
+local RS=game:GetService('ReplicatedStorage')
+local RunService=game:GetService('RunService')
+local SoundService=game:GetService('SoundService')
+local player=Players.LocalPlayer
+local shared=RS:WaitForChild('Silence'); local remote=shared:WaitForChild('Action'); local state=shared:WaitForChild('State'); local config=require(shared:WaitForChild('Config'))
+local gui=Instance.new('ScreenGui'); gui.Name='SilenceHUD'; gui.ResetOnSpawn=false; gui.IgnoreGuiInset=true; gui.ZIndexBehavior=Enum.ZIndexBehavior.Sibling; gui.Parent=player:WaitForChild('PlayerGui')
+local white=Color3.fromRGB(229,227,214); local muted=Color3.fromRGB(157,159,151); local red=Color3.fromRGB(165,46,42); local dark=Color3.fromRGB(17,19,18)
+local function frame(name,parent,size,pos,color,transparency,z)
+ local f=Instance.new('Frame'); f.Name=name; f.Size=size; f.Position=pos; f.BackgroundColor3=color or dark; f.BackgroundTransparency=transparency or 0; f.BorderSizePixel=0; f.ZIndex=z or 1; f.Parent=parent; return f
 end
-local shade=Instance.new('Frame'); shade.Size=UDim2.fromScale(1,1); shade.BackgroundColor3=Color3.fromRGB(5,9,9); shade.BackgroundTransparency=.18; shade.Parent=gui
-local title=label('Title',UDim2.fromScale(.8,.16),UDim2.fromScale(.1,.25),'ПАЛАТА ТИШИНЫ',shade); title.Font=Enum.Font.GothamBold; title.TextSize=40
-local subtitle=label('Subtitle',UDim2.fromScale(.8,.1),UDim2.fromScale(.1,.4),'Он слышит то, чего не видит.',shade)
-local play=Instance.new('TextButton'); play.Size=UDim2.fromOffset(220,54); play.Position=UDim2.new(.5,-110,.57,0); play.BackgroundColor3=Color3.fromRGB(90,110,96); play.Text='PLAY'; play.Font=Enum.Font.GothamBold; play.TextSize=20; play.TextColor3=Color3.new(1,1,1); play.Parent=shade
-play.Activated:Connect(function() remote:FireServer('Play'); shade.Visible=false end)
-local top=label('Objectives',UDim2.new(.8,0,0,60),UDim2.new(.1,0,0,12),'',gui); top.Font=Enum.Font.GothamBold
-local stats=label('Stats',UDim2.fromOffset(300,100),UDim2.new(0,20,1,-120),'',gui); stats.TextXAlignment=Enum.TextXAlignment.Left; stats.TextYAlignment=Enum.TextYAlignment.Bottom
-local tips=label('Tips',UDim2.new(.65,0,0,50),UDim2.new(.175,0,1,-60),'SHIFT бег  •  C присесть  •  H аптечка  •  Q шум  •  E взаимодействие  •  X выйти из шкафа',gui); tips.TextSize=13
-local exitButton=Instance.new('TextButton'); exitButton.Size=UDim2.fromOffset(250,48); exitButton.Position=UDim2.new(.5,-125,.72,0); exitButton.BackgroundColor3=Color3.fromRGB(99,72,66); exitButton.TextColor3=Color3.new(1,1,1); exitButton.Font=Enum.Font.GothamBold; exitButton.TextSize=17; exitButton.Text='ВЫЙТИ ИЗ ШКАФА [X]'; exitButton.Visible=false; exitButton.Parent=gui
+local function label(name,parent,size,pos,text,textSize,z)
+ local l=Instance.new('TextLabel'); l.Name=name; l.Size=size; l.Position=pos; l.BackgroundTransparency=1; l.TextColor3=white; l.Font=Enum.Font.Gotham; l.TextSize=textSize or 14; l.Text=text; l.TextWrapped=true; l.TextXAlignment=Enum.TextXAlignment.Left; l.ZIndex=z or 2; l.Parent=parent; return l
+end
+local function button(name,parent,size,pos,text,z)
+ local b=Instance.new('TextButton'); b.Name=name; b.Size=size; b.Position=pos; b.BackgroundColor3=Color3.fromRGB(49,53,48); b.BackgroundTransparency=.12; b.BorderSizePixel=0; b.Text=text; b.Font=Enum.Font.GothamBold; b.TextSize=14; b.TextColor3=white; b.ZIndex=z or 2; b.Parent=parent; return b
+end
+local hud=frame('HUD',gui,UDim2.fromScale(1,1),UDim2.new(),dark,1)
+-- Objective: large count and status on a restrained translucent strip.
+local objective=frame('Objective',hud,UDim2.fromOffset(350,80),UDim2.new(0,26,0,40),dark,.22)
+local objectiveAccent=frame('Accent',objective,UDim2.fromOffset(3,80),UDim2.new(),red,0)
+local objectiveCount=label('Count',objective,UDim2.fromOffset(54,65),UDim2.fromOffset(14,5),'3',36); objectiveCount.Font=Enum.Font.GothamBold
+local objectiveName=label('Title',objective,UDim2.fromOffset(258,25),UDim2.fromOffset(72,10),'ВОССТАНОВИТЕ ПИТАНИЕ',14); objectiveName.Font=Enum.Font.GothamBold
+local objectiveStatus=label('State',objective,UDim2.fromOffset(260,36),UDim2.fromOffset(72,33),'',12); objectiveStatus.TextColor3=muted
+-- Survivor roster uses actual replicated game states, not decorative portraits.
+local roster=frame('Roster',hud,UDim2.fromOffset(260,240),UDim2.new(0,26,1,-338),dark,1)
+local rosterTitle=label('Title',roster,UDim2.fromOffset(230,20),UDim2.new(), 'ВЫЖИВШИЕ',11); rosterTitle.TextColor3=muted; rosterTitle.Font=Enum.Font.GothamBold
+local cards=frame('Cards',roster,UDim2.new(1,0,1,-26),UDim2.fromOffset(0,26),dark,1)
+local list=Instance.new('UIListLayout'); list.SortOrder=Enum.SortOrder.LayoutOrder; list.Padding=UDim.new(0,4); list.Parent=cards
+local cardByPlayer={}
+local function makeCard(other)
+ local card=frame('Survivor',cards,UDim2.fromOffset(246,34),UDim2.new(),dark,.3)
+ local icon=frame('Icon',card,UDim2.fromOffset(28,28),UDim2.fromOffset(3,3),Color3.fromRGB(92,100,88),.08)
+ local iconText=label('Symbol',icon,UDim2.fromScale(1,1),UDim2.new(),'•',21); iconText.TextXAlignment=Enum.TextXAlignment.Center
+ local name=label('PlayerName',card,UDim2.fromOffset(128,30),UDim2.fromOffset(40,2),other.DisplayName,13); name.TextTruncate=Enum.TextTruncate.AtEnd
+ local status=label('Condition',card,UDim2.fromOffset(74,30),UDim2.fromOffset(167,2),'',10); status.TextXAlignment=Enum.TextXAlignment.Right
+ local record={root=card,icon=icon,iconText=iconText,name=name,status=status}; cardByPlayer[other]=record; return record
+end
+Players.PlayerRemoving:Connect(function(other) local c=cardByPlayer[other]; if c then c.root:Destroy(); cardByPlayer[other]=nil end end)
+local bottom=frame('Vitals',hud,UDim2.fromOffset(280,71),UDim2.new(0,26,1,-94),dark,.25)
+local hpLabel=label('Health',bottom,UDim2.fromOffset(125,18),UDim2.fromOffset(10,4),'ЗДОРОВЬЕ',10); hpLabel.TextColor3=muted
+local hpValue=label('HP',bottom,UDim2.fromOffset(130,18),UDim2.fromOffset(140,4),'',10); hpValue.TextXAlignment=Enum.TextXAlignment.Right
+local hpBack=frame('HealthTrack',bottom,UDim2.fromOffset(260,5),UDim2.fromOffset(10,24),Color3.fromRGB(54,56,51),0)
+local hpFill=frame('Fill',hpBack,UDim2.fromScale(1,1),UDim2.new(),red,0)
+local staminaLabel=label('Stamina',bottom,UDim2.fromOffset(140,18),UDim2.fromOffset(10,31),'ВЫНОСЛИВОСТЬ',10); staminaLabel.TextColor3=muted
+local staminaValue=label('StaminaValue',bottom,UDim2.fromOffset(130,18),UDim2.fromOffset(140,31),'',10); staminaValue.TextXAlignment=Enum.TextXAlignment.Right
+local staminaBack=frame('StaminaTrack',bottom,UDim2.fromOffset(260,5),UDim2.fromOffset(10,53),Color3.fromRGB(54,56,51),0)
+local staminaFill=frame('Fill',staminaBack,UDim2.fromScale(1,1),UDim2.new(),white,0)
+local itemPanel=frame('Items',hud,UDim2.fromOffset(260,96),UDim2.new(1,-286,1,-120),dark,.3)
+local itemTitle=label('Title',itemPanel,UDim2.fromOffset(236,20),UDim2.fromOffset(12,6),'СНАРЯЖЕНИЕ',11); itemTitle.TextColor3=muted; itemTitle.Font=Enum.Font.GothamBold
+local itemText=label('ItemsText',itemPanel,UDim2.fromOffset(236,58),UDim2.fromOffset(12,30),'',13)
+local roleLabel=label('Role',hud,UDim2.fromOffset(450,32),UDim2.new(.5,-225,0,24),'',15); roleLabel.TextXAlignment=Enum.TextXAlignment.Center; roleLabel.Font=Enum.Font.GothamBold
+local tips=label('Tips',hud,UDim2.new(.62,0,0,40),UDim2.new(.19,0,1,-52),'',11); tips.TextXAlignment=Enum.TextXAlignment.Center; tips.TextColor3=muted
+local exitButton=button('LeaveLocker',hud,UDim2.fromOffset(240,44),UDim2.new(.5,-120,.73,0),'ВЫЙТИ ИЗ ШКАФА  [X]'); exitButton.BackgroundColor3=red; exitButton.Visible=false
 exitButton.Activated:Connect(function() remote:FireServer('Unhide') end)
-local attackButton=Instance.new('TextButton'); attackButton.Size=UDim2.fromOffset(160,48); attackButton.Position=UDim2.new(1,-180,1,-100); attackButton.BackgroundColor3=Color3.fromRGB(120,35,35); attackButton.TextColor3=Color3.new(1,1,1); attackButton.Font=Enum.Font.GothamBold; attackButton.TextSize=18; attackButton.Text='АТАКА [F]'; attackButton.Visible=false; attackButton.Parent=gui
+local attackButton=button('Attack',hud,UDim2.fromOffset(160,45),UDim2.new(1,-186,1,-173),'АТАКА  [F]'); attackButton.BackgroundColor3=red; attackButton.Visible=false
 attackButton.Activated:Connect(function() remote:FireServer('Attack') end)
-local roleLabel=label('Role',UDim2.fromOffset(300,35),UDim2.new(0,20,0,72),'',gui); roleLabel.TextXAlignment=Enum.TextXAlignment.Left; roleLabel.Font=Enum.Font.GothamBold
-
-local soundButton=Instance.new('TextButton'); soundButton.Size=UDim2.fromOffset(120,34); soundButton.Position=UDim2.new(1,-130,0,15); soundButton.BackgroundColor3=Color3.fromRGB(48,58,54); soundButton.TextColor3=Color3.new(1,1,1); soundButton.Font=Enum.Font.Gotham; soundButton.TextSize=14; soundButton.Text='ЗВУК: ВКЛ'; soundButton.Parent=gui
+local soundButton=button('Sound',hud,UDim2.fromOffset(115,32),UDim2.new(1,-141,0,40),'ЗВУК: ВКЛ')
 local soundEnabled=true
 soundButton.Activated:Connect(function() soundEnabled=not soundEnabled; soundButton.Text=soundEnabled and 'ЗВУК: ВКЛ' or 'ЗВУК: ВЫКЛ' end)
--- Roblox's own character sound files; no third-party or invented asset IDs.
+-- Menu is a separate high-Z panel so it cannot hide the result or interfere with the HUD.
+local shade=frame('Menu',gui,UDim2.fromScale(1,1),UDim2.new(),Color3.fromRGB(6,8,7),.08,20)
+frame('MenuStripe',shade,UDim2.fromOffset(4,160),UDim2.new(.14,0,.29,0),red,0,21)
+local eyebrow=label('Eyebrow',shade,UDim2.fromOffset(420,30),UDim2.new(.14,24,.29,0),'МНОГОПОЛЬЗОВАТЕЛЬСКИЙ ХОРРОР',12,21); eyebrow.TextColor3=muted
+local title=label('Title',shade,UDim2.new(.7,0,0,100),UDim2.new(.14,24,.34,0),'ПАЛАТА\nТИШИНЫ',40,21); title.Font=Enum.Font.GothamBold
+local author=label('Subtitle',shade,UDim2.fromOffset(400,34),UDim2.new(.14,24,.53,0),'Он слышит то, чего не видит.',15,21); author.TextColor3=muted
+local play=button('Play',shade,UDim2.fromOffset(210,48),UDim2.new(.14,24,.62,0),'ИГРАТЬ   →',21); play.BackgroundColor3=red
+play.Activated:Connect(function() remote:FireServer('Play'); shade.Visible=false end)
+local resultBackground=frame('ResultPanel',gui,UDim2.new(1,0,0,140),UDim2.new(0,0,.35,0),dark,.15,30); resultBackground.Visible=false
+local result=label('Result',resultBackground,UDim2.fromScale(1,1),UDim2.new(),'',38,31); result.Font=Enum.Font.GothamBold; result.TextXAlignment=Enum.TextXAlignment.Center
 local function sound(name,id,speed)
  local s=Instance.new('Sound'); s.Name=name; s.SoundId=id; s.Volume=0; s.Looped=true; s.PlaybackSpeed=speed; s.Parent=SoundService; s:Play(); return s
 end
 local ambience=sound('SilenceAmbience','rbxasset://sounds/action_falling.ogg',.4)
 local footsteps=sound('SilenceThreat','rbxasset://sounds/action_footsteps_plastic.mp3',.65)
-local result=label('Result',UDim2.fromScale(.6,.2),UDim2.fromScale(.2,.38),'',gui); result.Font=Enum.Font.GothamBold; result.TextSize=36; result.Visible=false
--- Noise markers are local to the player controlling the monster.
-remote.OnClientEvent:Connect(function(kind, pos)
+remote.OnClientEvent:Connect(function(kind,pos)
  if kind~='Noise' or typeof(pos)~='Vector3' or player:GetAttribute('Role')~='Monster' then return end
  local marker=Instance.new('Part'); marker.Name='NoiseMarker'; marker.Size=Vector3.new(1,1,1); marker.Transparency=1; marker.Anchored=true; marker.CanCollide=false; marker.CanQuery=false; marker.Position=pos+Vector3.new(0,5,0); marker.Parent=workspace
  local b=Instance.new('BillboardGui'); b.Size=UDim2.fromOffset(90,38); b.AlwaysOnTop=true; b.Parent=marker
- local text=Instance.new('TextLabel'); text.Size=UDim2.fromScale(1,1); text.BackgroundTransparency=1; text.Text='ШУМ'; text.TextColor3=Color3.fromRGB(255,130,75); text.TextStrokeTransparency=.3; text.Font=Enum.Font.GothamBold; text.TextSize=20; text.Parent=b
+ local text=label('Noise',b,UDim2.fromScale(1,1),UDim2.new(),'ШУМ',20); text.TextColor3=Color3.fromRGB(255,130,75); text.TextStrokeTransparency=.3; text.Font=Enum.Font.GothamBold; text.TextXAlignment=Enum.TextXAlignment.Center
  Debris:AddItem(marker,2.5)
 end)
 local function move(mode) remote:FireServer('Move',mode) end
@@ -423,32 +498,115 @@ UIS.InputBegan:Connect(function(input,processed)
 end)
 UIS.InputEnded:Connect(function(input) if input.KeyCode==Enum.KeyCode.LeftShift or input.KeyCode==Enum.KeyCode.C then move('walk') end end)
 player:GetAttributeChangedSignal('Result'):Connect(function()
- local text=player:GetAttribute('Result'); if not text then return end; result.Text=text; result.Visible=true; task.delay(7,function() result.Visible=false; shade.Visible=true end)
+ local text=player:GetAttribute('Result'); if not text then return end
+ result.Text=text; resultBackground.Visible=true; task.delay(7,function() resultBackground.Visible=false; shade.Visible=true end)
 end)
 local nextUpdate=0
 RunService.Heartbeat:Connect(function()
  if os.clock()<nextUpdate then return end; nextUpdate=os.clock()+.2
- top.Text=state.Value
- exitButton.Visible=player:GetAttribute('Hidden')==true
- local role=player:GetAttribute('Role'); local status=player:GetAttribute('Status')
- attackButton.Visible=role=='Monster' and status=='Monster'
- roleLabel.Text=role=='Monster' and 'РОЛЬ: СЛУШАТЕЛЬ' or (status=='Downed' and ('ВЫ РАНЕНЫ — ПОМОЩЬ: '..(player:GetAttribute('Bleedout') or 0)..' С') or (role=='Survivor' and 'РОЛЬ: ВЫЖИВШИЙ' or ''))
- tips.Text=role=='Monster' and 'F / ЛКМ — атаковать  •  Найдите выживших' or 'SHIFT бег  •  C присесть  •  H аптечка  •  Q шум  •  E взаимодействие  •  X выйти из шкафа'
- local active=status=='Alive' or status=='Downed'
- local monster=workspace:FindFirstChild('SilenceMap'); monster=monster and monster:FindFirstChild('TheListener'); local mr=monster and monster:FindFirstChild('HumanoidRootPart'); local pr=player.Character and player.Character:FindFirstChild('HumanoidRootPart')
- if not mr then for _,other in ipairs(Players:GetPlayers()) do if other:GetAttribute('Status')=='Monster' and other.Character then mr=other.Character:FindFirstChild('HumanoidRootPart'); break end end end
+ local role=player:GetAttribute('Role'); local status=player:GetAttribute('Status'); local killer=role=='Monster'
+ exitButton.Visible=player:GetAttribute('Hidden')==true; attackButton.Visible=killer and status=='Monster'
+ objectiveCount.Text=killer and '!' or tostring(math.max(0,config.FuseCount-(state:GetAttribute('Completed') or 0)))
+ objectiveName.Text=killer and 'НАЙДИТЕ ВЫЖИВШИХ' or 'ВОССТАНОВИТЕ ПИТАНИЕ'; objectiveStatus.Text=state.Value
+ roleLabel.Text=killer and 'СЛУШАТЕЛЬ' or (status=='Downed' and ('РАНЕНИЕ  •  '..(player:GetAttribute('Bleedout') or 0)..' С ДО ГИБЕЛИ') or (role=='Survivor' and 'ВЫЖИВШИЙ' or ''))
+ roleLabel.TextColor3=status=='Downed' and red or white
+ tips.Text=killer and 'F / ЛКМ — атака  •  Следите за шумом' or 'SHIFT бег   •   C присесть   •   H аптечка   •   Q шум   •   E взаимодействие   •   X выйти'
+ itemText.Text=killer and 'F   АТАКА\nСЛУШАЙТЕ И ИЩИТЕ' or ('[H] АПТЕЧКА   '..(player:GetAttribute('Medkit') or 0)..'\n[Q] ШУМОВАЯ ПРИМАНКА   '..(player:GetAttribute('Noise') or 0)..'\nСТРАХ   '..(player:GetAttribute('Fear') or 0))
+ local h=player.Character and player.Character:FindFirstChildOfClass('Humanoid'); local health=h and h.Health or 0; local maxHealth=h and h.MaxHealth or 100; local stamina=player:GetAttribute('Stamina') or 0
+ hpValue.Text=string.format('%.0f / %.0f',health,maxHealth); hpFill.Size=UDim2.fromScale(math.clamp(health/math.max(1,maxHealth),0,1),1)
+ staminaValue.Text=string.format('%.0f / 100',stamina); staminaFill.Size=UDim2.fromScale(math.clamp(stamina/100,0,1),1)
+ local all=Players:GetPlayers(); table.sort(all,function(a,b) return a.UserId<b.UserId end)
+ local rank=0
+ for _,other in ipairs(all) do
+  local otherRole=other:GetAttribute('Role'); local visible=otherRole~='Monster' and (otherRole=='Survivor' or role=='Waiting')
+  local card=cardByPlayer[other] or makeCard(other); card.root.Visible=visible
+  if visible then
+   rank+=1; card.root.LayoutOrder=rank
+   local condition=other:GetAttribute('Status'); local oh=other.Character and other.Character:FindFirstChildOfClass('Humanoid')
+   local labelText=condition=='Downed' and 'РАНЕН' or condition=='Dead' and 'ПОГИБ' or condition=='Escaped' and 'СПАСЁН' or (oh and oh.Health<oh.MaxHealth and 'УШИБ' or 'ЦЕЛ')
+   card.name.Text=other.DisplayName; card.status.Text=labelText; card.status.TextColor3=(condition=='Downed' or condition=='Dead') and red or white
+   card.icon.BackgroundColor3=(condition=='Downed' or condition=='Dead') and red or Color3.fromRGB(92,100,88)
+   card.iconText.Text=condition=='Dead' and '×' or condition=='Downed' and '!' or '•'
+  end
+ end
+ local active=status=='Alive' or status=='Downed'; local monster=workspace:FindFirstChild('SilenceMap'); monster=monster and monster:FindFirstChild('TheListener'); local mr=monster and monster:FindFirstChild('HumanoidRootPart'); local pr=player.Character and player.Character:FindFirstChild('HumanoidRootPart')
+ if not mr then for _,other in ipairs(all) do if other:GetAttribute('Status')=='Monster' and other.Character then mr=other.Character:FindFirstChild('HumanoidRootPart'); break end end end
  local proximity=mr and pr and math.clamp(1-(mr.Position-pr.Position).Magnitude/85,0,1) or 0
- ambience.Volume=(soundEnabled and active) and (.05+proximity*.12) or 0
- footsteps.Volume=(soundEnabled and active) and proximity*.3 or 0
- local h=player.Character and player.Character:FindFirstChildOfClass('Humanoid')
- stats.Text=string.format('ЗДОРОВЬЕ  %.0f\nВЫНОСЛИВОСТЬ  %.0f\nСТРАХ  %.0f\nАПТЕЧКА %d   •   ШУМ %d',h and h.Health or 0,player:GetAttribute('Stamina') or 0,player:GetAttribute('Fear') or 0,player:GetAttribute('Medkit') or 0,player:GetAttribute('Noise') or 0)
+ ambience.Volume=(soundEnabled and active) and (.05+proximity*.12) or 0; footsteps.Volume=(soundEnabled and active) and proximity*.3 or 0
+end)
+]=]
+source.Animation = [=[-- Procedural poses are rendered locally for every player; gameplay remains server-authoritative.
+local Players=game:GetService('Players')
+local RunService=game:GetService('RunService')
+local cache={}
+local function motors(character)
+ local result={}
+ for _,object in ipairs(character:GetDescendants()) do if object:IsA('Motor6D') then result[object.Name]=object end end
+ return result
+end
+local function joint(set, names, transform)
+ for _,name in ipairs(names) do local m=set[name]; if m and m.Parent then m.Transform=transform; return end end
+end
+local rootNames={'Waist','RootJoint'}
+local rightNames={'RightShoulder','Right Shoulder'}
+local leftNames={'LeftShoulder','Left Shoulder'}
+local rightHip={'RightHip','Right Hip'}
+local leftHip={'LeftHip','Left Hip'}
+local function clearPose(set)
+ local identity=CFrame.new()
+ for _,names in ipairs({rootNames,rightNames,leftNames,rightHip,leftHip}) do joint(set,names,identity) end
+end
+Players.PlayerRemoving:Connect(function(player) cache[player]=nil end)
+RunService.PreSimulation:Connect(function()
+ local now=workspace:GetServerTimeNow()
+ for _,player in ipairs(Players:GetPlayers()) do
+  local character=player.Character; local entry=cache[player]
+  if character and (not entry or entry.character~=character) then entry={character=character,joints=motors(character),posed=false,refresh=0}; cache[player]=entry end
+  if entry and character and character.Parent then
+   -- Rigs can arrive after CharacterAdded; retry while they stream in.
+   if not entry.joints.RightShoulder and not entry.joints['Right Shoulder'] and now>entry.refresh then entry.joints=motors(character); entry.refresh=now+1 end
+   local status=player:GetAttribute('Status'); local mode=player:GetAttribute('MoveMode')
+   local attacking=player:GetAttribute('Role')=='Monster' and (player:GetAttribute('AttackUntil') or 0)>now
+   local crouching=status=='Alive' and mode=='crouch' and not player:GetAttribute('Hidden')
+   local down=status=='Downed'
+   local interacting=status=='Alive' and (player:GetAttribute('InteractionUntil') or 0)>now and not player:GetAttribute('Hidden')
+   if attacking or crouching or down or interacting then
+    local root=character:FindFirstChild('HumanoidRootPart'); local moving=root and root.AssemblyLinearVelocity.Magnitude>2
+    local step=moving and math.sin(now*8)*.25 or 0
+    if down then
+     joint(entry.joints,rootNames,CFrame.Angles(math.rad(65),0,0))
+     joint(entry.joints,rightNames,CFrame.Angles(math.rad(-55)+step,0,math.rad(18)))
+     joint(entry.joints,leftNames,CFrame.Angles(math.rad(-55)-step,0,math.rad(-18)))
+     joint(entry.joints,rightHip,CFrame.Angles(math.rad(-22)+step,0,0)); joint(entry.joints,leftHip,CFrame.Angles(math.rad(-22)-step,0,0))
+    elseif crouching then
+     joint(entry.joints,rootNames,CFrame.Angles(math.rad(22),0,0))
+     joint(entry.joints,rightHip,CFrame.Angles(math.rad(-28)+step,0,0)); joint(entry.joints,leftHip,CFrame.Angles(math.rad(-28)-step,0,0))
+    end
+    if interacting and not down then
+     joint(entry.joints,rightNames,CFrame.Angles(math.rad(-75)+math.sin(now*10)*.12,0,math.rad(12)))
+     joint(entry.joints,leftNames,CFrame.Angles(math.rad(-75)-math.sin(now*10)*.12,0,math.rad(-12)))
+    end
+    if attacking then joint(entry.joints,rightNames,CFrame.Angles(math.rad(-110),0,math.rad(25))) end
+    entry.posed=true
+   elseif entry.posed then clearPose(entry.joints); entry.posed=false end
+  end
+ end
+ local map=workspace:FindFirstChild('SilenceMap'); local model=map and map:FindFirstChild('TheListener'); local root=model and model:FindFirstChild('HumanoidRootPart')
+ if root then
+  local moving=root.AssemblyLinearVelocity.Magnitude>2; local swing=moving and math.sin(now*8)*.45 or math.sin(now*2)*.04
+  local attacking=(model:GetAttribute('AttackUntil') or 0)>now
+  local la=root:FindFirstChild('LeftArmJoint'); local ra=root:FindFirstChild('RightArmJoint'); local ll=root:FindFirstChild('LeftLegJoint'); local rl=root:FindFirstChild('RightLegJoint')
+  if la then la.Transform=CFrame.Angles(swing,0,0) end
+  if ra then ra.Transform=CFrame.Angles(attacking and -1.5 or -swing,0,attacking and .3 or 0) end
+  if ll then ll.Transform=CFrame.Angles(-swing,0,0) end; if rl then rl.Transform=CFrame.Angles(swing,0,0) end
+ end
 end)
 ]=]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
 local StarterPlayer = game:GetService("StarterPlayer")
-for _, spec in ipairs({{ReplicatedStorage, "Silence"}, {ServerScriptService, "SilenceModules"}, {ServerScriptService, "SilenceServer"}, {StarterPlayer.StarterPlayerScripts, "SilenceClient"}}) do local item = spec[1]:FindFirstChild(spec[2]); if item then item:Destroy() end end
+for _, spec in ipairs({{ReplicatedStorage, "Silence"}, {ServerScriptService, "SilenceModules"}, {ServerScriptService, "SilenceServer"}, {StarterPlayer.StarterPlayerScripts, "SilenceClient"}, {StarterPlayer.StarterPlayerScripts, "SilenceAnimation"}}) do local item = spec[1]:FindFirstChild(spec[2]); if item then item:Destroy() end end
 local shared = Instance.new("Folder"); shared.Name = "Silence"; shared.Parent = ReplicatedStorage
 local action = Instance.new("RemoteEvent"); action.Name = "Action"; action.Parent = shared
 local state = Instance.new("StringValue"); state.Name = "State"; state.Value = "Загрузка..."; state.Parent = shared
@@ -461,4 +619,5 @@ scriptObject("ModuleScript", "Map", source.Map, modules)
 scriptObject("ModuleScript", "Monster", source.Monster, modules)
 scriptObject("Script", "SilenceServer", source.Server, ServerScriptService)
 scriptObject("LocalScript", "SilenceClient", source.Client, StarterPlayer.StarterPlayerScripts)
+scriptObject("LocalScript", "SilenceAnimation", source.Animation, StarterPlayer.StarterPlayerScripts)
 print("ПАЛАТА ТИШИНЫ установлена. Сохраните место и запустите Play для проверки.")

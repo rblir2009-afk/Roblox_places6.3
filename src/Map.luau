@@ -44,6 +44,27 @@ function Map.build()
   local desk=part(root,'AbandonedDesk',Vector3.new(7,2.5,3.5),Vector3.new(x,1.25,z),Color3.fromRGB(76,61,49),Enum.Material.WoodPlanks); desk.CastShadow=false
   if i%3==0 then local stain=part(root,'Stain',Vector3.new(5,.04,3),Vector3.new(x,.03,z+4),Color3.fromRGB(83,28,26),Enum.Material.Slate); stain.CanCollide=false; stain.CastShadow=false end
  end
+ -- Fixed decorative geometry: no extra lights, collision, shadows or pathfinding obstacles.
+ local function decor(name,size,pos,color,material)
+  local p=part(root,name,size,pos,color,material); p.CanCollide=false; p.CanTouch=false; p.CanQuery=false; p.CastShadow=false; return p
+ end
+ for _,z in ipairs({-72,-7,63}) do
+  decor('CeilingPipe',Vector3.new(234,.6,.6),Vector3.new(0,16,z),Color3.fromRGB(66,70,67),Enum.Material.Metal)
+  decor('CableTray',Vector3.new(234,.15,1.4),Vector3.new(0,16.5,z+2),Color3.fromRGB(55,57,54),Enum.Material.CorrodedMetal)
+ end
+ for _,z in ipairs({-50,-18,18,50}) do for _,x in ipairs({-90,-30,30,90}) do
+  decor('WallPanel',Vector3.new(8,5,.14),Vector3.new(x+11,8,z-1.08),Color3.fromRGB(61,69,64),Enum.Material.CorrodedMetal)
+  decor('WarningMark',Vector3.new(2,2,.16),Vector3.new(x+11,8,z-1.18),Color3.fromRGB(155,126,69),Enum.Material.Metal)
+ end end
+ for i=1,18 do
+  local x=((i*53)%204)-102; local z=((i*71)%144)-72
+  local paper=decor('DiscardedFile',Vector3.new(2,.05,1.4),Vector3.new(x,.04,z),Color3.fromRGB(157,151,124),Enum.Material.SmoothPlastic)
+  paper.Orientation=Vector3.new(0,(i*47)%180,0)
+ end
+ for _,pos in ipairs({Vector3.new(-95,3,-86),Vector3.new(-35,3,86),Vector3.new(25,3,-86),Vector3.new(85,3,86)}) do
+  decor('StorageCabinet',Vector3.new(7,6,2),pos,Color3.fromRGB(69,72,65),Enum.Material.CorrodedMetal)
+  decor('CabinetSeam',Vector3.new(.08,5.4,.1),pos+Vector3.new(0,0,-1.08),Color3.fromRGB(30,34,31),Enum.Material.Metal)
+ end
  sign(root,Vector3.new(-90,10,-51.2),'ПРИЁМНОЕ ОТДЕЛЕНИЕ'); sign(root,Vector3.new(30,10,16.8),'ЛАБОРАТОРИЯ'); sign(root,Vector3.new(90,10,-51.2),'ЭВАКУАЦИЯ')
  local lobby=part(root,'LobbyFloor',Vector3.new(42,2,42),Vector3.new(0,99,0),Color3.fromRGB(38,42,42),Enum.Material.Slate)
  for _,x in ipairs({-21,21}) do part(root,'LobbyWall',Vector3.new(2,12,42),Vector3.new(x,106,0),wall) end

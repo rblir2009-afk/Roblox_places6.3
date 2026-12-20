@@ -42,12 +42,17 @@ Players.PlayerRemoving:Connect(function(p) release(p,false); lastRequest[p]=nil;
 -- ProximityPrompt events are client-influenced; validate duration as well as distance.
 local function guardedPrompt(prompt, callback)
  local holds={}
- prompt.PromptButtonHoldBegan:Connect(function(player) holds[player]=os.clock() end)
+ prompt.PromptButtonHoldBegan:Connect(function(player)
+  holds[player]=os.clock()
+  if player:GetAttribute('Status')=='Alive' and not player:GetAttribute('Hidden') then player:SetAttribute('InteractionUntil',workspace:GetServerTimeNow()+prompt.HoldDuration+1) end
+ end)
  prompt.PromptButtonHoldEnded:Connect(function(player)
+  player:SetAttribute('InteractionUntil',0)
   local start=holds[player]
   if start and os.clock()-start < prompt.HoldDuration-.25 then holds[player]=nil end
  end)
  prompt.Triggered:Connect(function(player)
+  player:SetAttribute('InteractionUntil',0)
   local start=holds[player]; holds[player]=nil
   if prompt.HoldDuration>0 and (not start or os.clock()-start < prompt.HoldDuration-.25) then return end
   callback(player)
@@ -56,7 +61,7 @@ end
 local function validAttack(attacker)
  if phase~='Round' or attacker~=killer or attacker:GetAttribute('Status')~='Monster' then return end
  local now=os.clock(); if now-(lastAttack[attacker] or 0)<Config.AttackCooldown then return end
- lastAttack[attacker]=now
+ lastAttack[attacker]=now; attacker:SetAttribute('AttackUntil',workspace:GetServerTimeNow()+.5)
  local character=attacker.Character; local root=character and character:FindFirstChild('HumanoidRootPart'); local hum=character and character:FindFirstChildOfClass('Humanoid')
  if not root or not hum or hum.Health<=0 then return end
  local best,bestDistance=nil,Config.AttackRange
@@ -114,7 +119,7 @@ local function interactPart(name,pos,color,action,hold,callback)
  return p
 end
 local function roundObjects()
- map.objects:ClearAllChildren(); completed=0; escapeOpen=false
+ map.objects:ClearAllChildren(); completed=0; escapeOpen=false; state:SetAttribute('Completed',0)
  local candidates={Vector3.new(-95,2,55),Vector3.new(-45,2,-65),Vector3.new(15,2,35),Vector3.new(75,2,-35),Vector3.new(95,2,65),Vector3.new(-90,2,-30),Vector3.new(35,2,-70)}
  for i=#candidates,2,-1 do local j=math.random(i); candidates[i],candidates[j]=candidates[j],candidates[i] end
  for i=1,Config.FuseCount do
@@ -122,7 +127,7 @@ local function roundObjects()
    if p:GetAttribute('Done') then return end
    local progress=(p:GetAttribute('Progress') or 0)+1; p:SetAttribute('Progress',progress); hear(p.Position,85)
    if progress<Config.RepairSegments then pr.ActionText='Чинить ('..progress..'/'..Config.RepairSegments..')'; return end
-   p:SetAttribute('Done',true); completed+=1; p.Color=Color3.fromRGB(64,160,115); pr.Enabled=false
+   p:SetAttribute('Done',true); completed+=1; state:SetAttribute('Completed',completed); p.Color=Color3.fromRGB(64,160,115); pr.Enabled=false
    publish('Реле: '..completed..'/'..Config.FuseCount..'  •  '..(completed==Config.FuseCount and 'Откройте эвакуационный шлюз' or 'Восстановите питание'))
   end)
  end

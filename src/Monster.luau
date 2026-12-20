@@ -12,9 +12,13 @@ function Monster.start(map, config, isActive, emit)
  local arms={}
  for _, side in ipairs({-1,1}) do
   local limb=Instance.new('Part'); limb.Name='Arm'; limb.Size=Vector3.new(.8,6,.8); limb.Color=torso.Color; limb.CanCollide=false; limb.CFrame=root.CFrame*CFrame.new(side*2,-.2,0); limb.Parent=model
-  local joint=Instance.new('Motor6D'); joint.Name='ArmJoint'; joint.Part0=root; joint.Part1=limb; joint.C0=CFrame.new(side*2,-.2,0); joint.Parent=root; table.insert(arms,joint)
+  local joint=Instance.new('Motor6D'); joint.Name=side<0 and 'LeftArmJoint' or 'RightArmJoint'; joint.Part0=root; joint.Part1=limb; joint.C0=CFrame.new(side*2,-.2,0); joint.Parent=root; table.insert(arms,joint)
  end
- local hum=Instance.new('Humanoid'); hum.MaxHealth=100000; hum.Health=100000; hum.WalkSpeed=config.MonsterSpeed; hum.DisplayDistanceType=Enum.HumanoidDisplayDistanceType.None; hum.Parent=model
+ for _,side in ipairs({-1,1}) do
+  local limb=Instance.new('Part'); limb.Name=side<0 and 'LeftLeg' or 'RightLeg'; limb.Size=Vector3.new(1,3,1); limb.Color=torso.Color; limb.CanCollide=false; limb.CFrame=root.CFrame*CFrame.new(side*.75,-1.5,0); limb.Parent=model
+  local joint=Instance.new('Motor6D'); joint.Name=side<0 and 'LeftLegJoint' or 'RightLegJoint'; joint.Part0=root; joint.Part1=limb; joint.C0=CFrame.new(side*.75,-1.5,0); joint.Parent=root
+ end
+ local hum=Instance.new('Humanoid'); hum.HipHeight=2; hum.MaxHealth=100000; hum.Health=100000; hum.WalkSpeed=config.MonsterSpeed; hum.DisplayDistanceType=Enum.HumanoidDisplayDistanceType.None; hum.Parent=model
  model.PrimaryPart=root; root:SetNetworkOwner(nil)
  local noisePos, noiseTime, nextAttack, nextPath = nil,0,0,0
  local target, lastSeen, lastSeenTime = nil,nil,0
@@ -34,7 +38,6 @@ function Monster.start(map, config, isActive, emit)
   local waypointIndex=1; local pathPoints={}; local patrolIndex=1
   while model.Parent and isActive() do
    local now=os.clock(); local nearest,dist=nil,math.huge
-   for i,joint in ipairs(arms) do joint.C0=CFrame.new((i==1 and -2 or 2),-.2,0)*CFrame.Angles(math.sin(now*7)*(i==1 and .35 or -.35),0,0) end
    for _, player in ipairs(Players:GetPlayers()) do
     if visible(player) then local d=(player.Character.HumanoidRootPart.Position-root.Position).Magnitude; if d<dist then nearest=player; dist=d end end
    end
@@ -45,7 +48,7 @@ function Monster.start(map, config, isActive, emit)
    elseif noisePos and now-noiseTime<9 then destination=noisePos; hum.WalkSpeed=config.MonsterSpeed
    else destination=map.patrol[patrolIndex]; hum.WalkSpeed=config.MonsterSpeed; if (root.Position-destination).Magnitude<8 then patrolIndex=patrolIndex%#map.patrol+1 end end
    if nearest and dist<5 and now>nextAttack then
-    nextAttack=now+2; emit('attack',nearest)
+    nextAttack=now+2; model:SetAttribute('AttackUntil',workspace:GetServerTimeNow()+.5); emit('attack',nearest)
    end
    if now>=nextPath and destination then
     nextPath=now+2.5; local path=PathfindingService:CreatePath({AgentRadius=2,AgentHeight=6,AgentCanJump=true})
